@@ -37,12 +37,17 @@ body.buka #panel{display:flex;flex-direction:column}
 #jamBesar{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
 #tanggal{color:#a1a1a6;font-size:11px;text-transform:capitalize;white-space:nowrap}
 .aksi{display:flex;flex:none;margin-left:auto}
-.aksi button{background:#1c1c1e;color:#fff;border:0;border-radius:50%;width:22px;height:22px;cursor:pointer;margin-left:5px;font-size:12px;transition:background .2s}
+.aksi button{background:#1c1c1e;color:#fff;border:0;border-radius:50%;width:22px;height:22px;cursor:pointer;margin-left:5px;transition:background .2s;display:flex;align-items:center;justify-content:center;padding:0}
+.aksi button svg{width:13px;height:13px}
 .aksi button:hover{background:#2c2c2e}
-#tabs{display:flex;gap:1px;background:#1c1c1e;border-radius:99px;padding:2px;margin-top:4px;flex:none;overflow-x:auto;scrollbar-width:none}
+#tabs{display:flex;gap:2px;background:#1c1c1e;border-radius:99px;padding:3px;margin:4px auto 0;flex:none;width:fit-content;max-width:100%}
 #tabs::-webkit-scrollbar{display:none}
-#tabs button{background:none;border:0;color:#8e8e93;font:inherit;font-size:10px;font-weight:600;border-radius:99px;padding:3px 1px;cursor:pointer;transition:background .2s,color .2s;flex:1;white-space:nowrap}
+#tabs button{background:none;border:0;color:#8e8e93;border-radius:99px;width:34px;height:26px;padding:0;cursor:pointer;transition:background .2s,color .2s,transform .15s;display:flex;align-items:center;justify-content:center;flex:none}
+#tabs button svg{width:17px;height:17px;flex:none}
+#tabs button:hover{color:#fff}
+#tabs button:active{transform:scale(.92)}
 #tabs button.aktif{background:#fff;color:#000}
+#tabs button.aktif:hover{color:#000}
 .tab{display:none;margin-top:5px;flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#3a3a3c transparent}
 .tab.aktif{display:block;animation:masuk .3s ease}
 @keyframes masuk{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
@@ -55,10 +60,12 @@ body.buka #panel{display:flex;flex-direction:column}
 #progres{height:3px;border-radius:99px;background:#2c2c2e;margin:5px 4px 1px;overflow:hidden}
 #progres i{display:block;height:100%;width:100%;border-radius:99px;background:var(--aksen);transform:scaleX(0);transform-origin:left;will-change:transform}
 #kontrolMusik{margin-top:1px;display:flex;justify-content:center;align-items:center;gap:10px}
-#kontrolMusik button{background:none;color:#fff;border:0;border-radius:50%;width:28px;height:28px;cursor:pointer;font-size:14px;transition:background .2s,transform .15s}
+#kontrolMusik button{background:none;color:#fff;border:0;border-radius:50%;width:28px;height:28px;cursor:pointer;transition:background .2s,transform .15s;display:flex;align-items:center;justify-content:center;padding:0}
+#kontrolMusik button svg{width:17px;height:17px;flex:none}
 #kontrolMusik button:hover{background:#1c1c1e}
 #kontrolMusik button:active{transform:scale(.92)}
-#kontrolMusik #musikToggle{background:#fff;color:#000;width:34px;height:34px;font-size:14px}
+#kontrolMusik #musikToggle{background:#fff;color:#000;width:34px;height:34px}
+#kontrolMusik #musikToggle svg{width:16px;height:16px}
 #kontrolMusik button:disabled{opacity:.3;cursor:default}
 #daftarLirik{padding:4px 6px 12px}
 #daftarLirik p{color:#6e6e73;font-size:13px;font-weight:600;text-align:center;padding:4px 8px;border-radius:10px;cursor:pointer;transition:color .2s,background .2s}

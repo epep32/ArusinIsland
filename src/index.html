@@ -27,20 +27,20 @@
       </div>
       <span id="bateraiPanel" hidden></span>
       <div class="aksi">
-        <button id="sembunyi" title="Sembunyikan (muncul lagi dari tray)">—</button>
-        <button id="tutupPanel" title="Kecilkan">⌃</button>
+        <button id="sembunyi" title="Sembunyikan (muncul lagi dari tray)" aria-label="Sembunyikan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <button id="tutupPanel" title="Kecilkan" aria-label="Kecilkan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
       </div>
     </div>
-    <nav id="tabs">
-      <button data-tab="musik" class="aktif">Musik</button>
-      <button data-tab="lirik">Lirik</button>
-      <button data-tab="fokus">Fokus</button>
-      <button data-tab="minum">Minum</button>
-      <button data-tab="todo">Todo</button>
-      <button data-tab="shelf">Shelf</button>
-      <button data-tab="catatan">Catatan</button>
-      <button data-tab="notif">Notif</button>
-      <button data-tab="setting">Setting</button>
+    <nav id="tabs" aria-label="Pilihan">
+      <button data-tab="musik" class="aktif" title="Musik" aria-label="Musik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
+      <button data-tab="lirik" title="Lirik" aria-label="Lirik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 11h11M4 16h14M4 21h7"/></svg></button>
+      <button data-tab="fokus" title="Fokus" aria-label="Fokus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg></button>
+      <button data-tab="minum" title="Minum" aria-label="Minum"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12l-1.2 18H7.2L6 3z"/><path d="M6.7 9h10.6"/></svg></button>
+      <button data-tab="todo" title="Todo" aria-label="Todo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.5 12.5 2.5 2.5 5-6"/></svg></button>
+      <button data-tab="shelf" title="Shelf" aria-label="Shelf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+      <button data-tab="catatan" title="Catatan" aria-label="Catatan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v5h5M9 13h6M9 17h4"/></svg></button>
+      <button data-tab="notif" title="Notif" aria-label="Notif"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 16H6c1.2-1.6 2-3 2-6a4 4 0 0 1 8 0c0 3 .8 4.4 2 6z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg></button>
+      <button data-tab="setting" title="Setting" aria-label="Setting"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg></button>
     </nav>
     <section id="tab-musik" class="tab aktif">
       <div id="musik" hidden>
@@ -56,9 +56,9 @@
         <div id="lirikTerjemah" hidden></div>
         <div id="progres"><i id="progresIsi"></i></div>
         <div id="kontrolMusik">
-          <button id="musikPrev" title="Sebelumnya">⏮</button>
-          <button id="musikToggle" title="Putar / jeda">⏸</button>
-          <button id="musikNext" title="Berikutnya">⏭</button>
+          <button id="musikPrev" title="Sebelumnya" aria-label="Sebelumnya"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 5v14M19 5l-9 7 9 7z"/></svg></button>
+          <button id="musikToggle" title="Putar / jeda" aria-label="Putar / jeda"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
+          <button id="musikNext" title="Berikutnya" aria-label="Berikutnya"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 5v14M5 5l9 7-9 7z"/></svg></button>
         </div>
       </div>
       <div id="musikKosong">ga ada lagu yang lagi diputer</div>

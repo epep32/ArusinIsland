@@ -570,7 +570,13 @@ function tampilMusik() {
     if (coverSimpan) $('coverImg').src = coverSimpan;
     else $('coverImg').removeAttribute('src');
   }
-  $('musikToggle').textContent = media.main ? '⏸' : '▶';
+  const ikonToggle = media.main
+    ? '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>'
+    : '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+  if ($('musikToggle').dataset.main !== String(!!media.main)) {
+    $('musikToggle').dataset.main = String(!!media.main);
+    $('musikToggle').innerHTML = ikonToggle;
+  }
   $('musikToggle').disabled = !media.bisa_toggle;
   $('musikNext').disabled = !media.bisa_next;
   $('musikPrev').disabled = !media.bisa_prev;
