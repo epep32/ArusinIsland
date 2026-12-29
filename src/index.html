@@ -17,41 +17,47 @@
   </div>
   <div id="panel">
     <div id="kepala">
-      <div>
-        <div id="jamBesar">--:--</div>
-        <div id="tanggal"></div>
+      <div class="waktu">
+        <span id="jamBesar">--:--</span>
+        <span id="tanggal"></span>
       </div>
+      <nav id="tabs">
+        <button data-tab="musik" class="aktif">Musik</button>
+        <button data-tab="fokus">Fokus</button>
+        <button data-tab="catatan">Catatan</button>
+      </nav>
       <div class="aksi">
         <button id="sembunyi" title="Sembunyikan (muncul lagi dari tray)">—</button>
         <button id="tutupPanel" title="Kecilkan">⌃</button>
       </div>
     </div>
-    <div id="musik" hidden>
-      <div id="judulLagu"></div>
-      <div id="artisLagu"></div>
-      <div id="lirikAktif"></div>
-      <div id="lirikBerikut"></div>
-      <div id="progres"><i id="progresIsi"></i></div>
-      <div id="kontrolMusik">
-        <button id="musikPrev" title="Sebelumnya">⏮</button>
-        <button id="musikToggle" title="Putar / jeda">⏸</button>
-        <button id="musikNext" title="Berikutnya">⏭</button>
-      </div>
-    </div>
-    <div class="baris">
-      <div class="kotak">
-        <small>Pomodoro</small>
-        <b id="pomo">25:00</b>
-        <div>
-          <button id="pomoMulai">Mulai</button>
-          <button id="pomoReset" class="ghost">Reset</button>
+    <section id="tab-musik" class="tab aktif">
+      <div id="musik" hidden>
+        <div id="judulLagu"></div>
+        <div id="artisLagu"></div>
+        <div id="lirikAktif"></div>
+        <div id="lirikBerikut"></div>
+        <div id="progres"><i id="progresIsi"></i></div>
+        <div id="kontrolMusik">
+          <button id="musikPrev" title="Sebelumnya">⏮</button>
+          <button id="musikToggle" title="Putar / jeda">⏸</button>
+          <button id="musikNext" title="Berikutnya">⏭</button>
         </div>
       </div>
-      <div class="kotak catatan">
-        <small>Catatan cepat</small>
-        <textarea id="catatan" placeholder="tulis di sini, kesimpan sendiri..."></textarea>
+      <div id="musikKosong">ga ada lagu yang lagi diputer</div>
+    </section>
+    <section id="tab-fokus" class="tab">
+      <small>Pomodoro</small>
+      <b id="pomo">25:00</b>
+      <div>
+        <button id="pomoMulai">Mulai</button>
+        <button id="pomoReset" class="ghost">Reset</button>
       </div>
-    </div>
+    </section>
+    <section id="tab-catatan" class="tab">
+      <small>Catatan cepat</small>
+      <textarea id="catatan" placeholder="tulis di sini, kesimpan sendiri..."></textarea>
+    </section>
   </div>
 </div>
 <script src="main.js"></script>

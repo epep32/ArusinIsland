@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const invoke = window.__TAURI__?.core?.invoke;
-let KECIL = [200, 44]; const BESAR = [440, 470];
+let KECIL = [200, 44]; const BESAR = [440, 400];
 let buka = false, anim = null;
 
 // Animasi ukuran jendela dari Rust supaya tengah-atas tetap jadi jangkar,
@@ -64,7 +64,7 @@ $('pomoMulai').onclick = () => {
   jalan = !jalan;
   clearInterval(timer);
   if (jalan) timer = setInterval(() => {
-    if (--sisa <= 0) { sisa = 0; jalan = false; clearInterval(timer); setBuka(true); }
+    if (--sisa <= 0) { sisa = 0; jalan = false; clearInterval(timer); setBuka(true); pilihTab('fokus'); }
     tampilPomo();
   }, 1000);
   tampilPomo();
@@ -110,6 +110,7 @@ function posisiKini() {
 function tampilMusik() {
   const ada = !!(media && media.judul);
   $('musik').hidden = !ada;
+  $('musikKosong').hidden = ada;
   $('laguKecil').hidden = !ada;
   $('jamKecil').hidden = ada;
   const lebar = ada ? 340 : 200;
@@ -156,3 +157,11 @@ setInterval(tampilMusik, 250);
 for (const [id, aksi] of [['musikToggle', 'toggle'], ['musikNext', 'next'], ['musikPrev', 'prev']]) {
   $(id).onclick = async () => { await invoke?.('media_control', { aksi }).catch(() => {}); setTimeout(pollMedia, 300); };
 }
+
+
+// Tab widget di panel.
+function pilihTab(nama) {
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('aktif', b.dataset.tab === nama));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('aktif', t.id === 'tab-' + nama));
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => pilihTab(b.dataset.tab));

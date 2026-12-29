@@ -179,7 +179,7 @@ pub fn run() {
                     let x_layar = monitor.position().x as f64 / skala;
                     let _ = window.set_position(LogicalPosition::new(
                         x_layar + (lebar_layar - 200.0) / 2.0,
-                        10.0,
+                        0.0,
                     ));
                 }
             }
