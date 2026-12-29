@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const invoke = window.__TAURI__?.core?.invoke;
-let KECIL = [200, 44]; const BESAR = [440, 400];
+let KECIL = [200, 44]; const BESAR = [360, 300];
 let buka = false, anim = null;
 
 // Animasi ukuran jendela dari Rust supaya tengah-atas tetap jadi jangkar,
@@ -44,7 +44,7 @@ function jam() {
   const d = new Date(), hh = String(d.getHours()).padStart(2, '0'), mm = String(d.getMinutes()).padStart(2, '0');
   $('jamKecil').textContent = `${hh}:${mm}`;
   $('jamBesar').textContent = `${hh}:${mm}`;
-  $('tanggal').textContent = d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  $('tanggal').textContent = d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 jam(); setInterval(jam, 1000);
 

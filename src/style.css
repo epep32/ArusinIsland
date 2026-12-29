@@ -1,7 +1,7 @@
 *{box-sizing:border-box;margin:0}
 html,body{background:transparent;overflow:hidden;font:14px/1.45 Inter,system-ui,"Segoe UI",sans-serif;color:#fff;user-select:none;-webkit-font-smoothing:antialiased}
 #island{background:#000;border-radius:0 0 26px 26px;width:100vw;height:100vh;overflow:hidden;transition:border-radius .45s cubic-bezier(.32,1.4,.4,1);box-shadow:0 14px 36px rgba(0,0,0,.5)}
-body.buka #island{border-radius:0 0 40px 40px}
+body.buka #island{border-radius:0 0 32px 32px}
 #kecil{display:flex;align-items:center;justify-content:center;gap:10px;height:100%;padding:0 20px;cursor:pointer;font-weight:600;letter-spacing:.01em}
 body.buka #kecil{display:none}
 .titik{width:8px;height:8px;border-radius:50%;background:#2dd4bf;flex:none;box-shadow:0 0 10px rgba(45,212,191,.8)}
@@ -15,40 +15,40 @@ body.main #eq i:nth-child(2){animation-delay:.18s}
 body.main #eq i:nth-child(3){animation-delay:.36s}
 body.main #eq i:nth-child(4){animation-delay:.09s}
 @keyframes eq{from{height:4px}to{height:14px}}
-#panel{display:none;padding:16px 22px 22px;height:100%;opacity:0;transform:translateY(-8px);transition:opacity .3s ease .05s,transform .4s cubic-bezier(.32,1.3,.4,1)}
+#panel{display:none;padding:12px 16px 16px;height:100%;opacity:0;transform:translateY(-8px);transition:opacity .3s ease .05s,transform .4s cubic-bezier(.32,1.3,.4,1)}
 body.buka #panel{display:block;opacity:1;transform:none}
-#kepala{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:grab}
-.waktu{display:flex;flex-direction:column;line-height:1.15;min-width:74px}
-#jamBesar{font-size:21px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
-#tanggal{color:#8e8e93;font-size:11px;text-transform:capitalize;white-space:nowrap}
+#kepala{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:grab}
+.waktu{display:flex;flex-direction:column;line-height:1.15;min-width:58px}
+#jamBesar{font-size:18px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+#tanggal{color:#8e8e93;font-size:10px;text-transform:capitalize;white-space:nowrap}
 #tabs{display:flex;gap:3px;background:#1c1c1e;border-radius:99px;padding:3px}
-#tabs button{background:none;border:0;color:#8e8e93;font:inherit;font-size:12.5px;font-weight:600;border-radius:99px;padding:5px 13px;cursor:pointer;transition:background .2s,color .2s}
+#tabs button{background:none;border:0;color:#8e8e93;font:inherit;font-size:12px;font-weight:600;border-radius:99px;padding:4px 10px;cursor:pointer;transition:background .2s,color .2s}
 #tabs button.aktif{background:#fff;color:#000}
 .aksi{display:flex}
-.aksi button{background:#1c1c1e;color:#fff;border:0;border-radius:50%;width:30px;height:30px;cursor:pointer;margin-left:6px;font-size:13px;transition:background .2s}
+.aksi button{background:#1c1c1e;color:#fff;border:0;border-radius:50%;width:26px;height:26px;cursor:pointer;margin-left:5px;font-size:12px;transition:background .2s}
 .aksi button:hover{background:#2c2c2e}
-.tab{display:none;margin-top:16px}
+.tab{display:none;margin-top:10px}
 .tab.aktif{display:block;animation:masuk .3s ease}
 @keyframes masuk{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 #tab-musik{text-align:center}
-#musikKosong{color:#636366;padding:52px 0;font-size:13px}
-#judulLagu{font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#artisLagu{color:#8e8e93;font-size:12.5px;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#lirikAktif{font-size:20px;font-weight:700;line-height:1.35;letter-spacing:-.01em;min-height:56px;display:flex;align-items:center;justify-content:center;margin-top:12px;padding:0 8px}
-#lirikBerikut{color:#636366;font-size:12.5px;min-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#progres{height:4px;border-radius:99px;background:#2c2c2e;margin:14px 4px 2px;overflow:hidden}
+#musikKosong{color:#636366;padding:38px 0;font-size:13px}
+#judulLagu{font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#artisLagu{color:#8e8e93;font-size:12px;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lirikAktif{font-size:16px;font-weight:700;line-height:1.3;letter-spacing:-.01em;min-height:42px;display:flex;align-items:center;justify-content:center;margin-top:8px;padding:0 4px}
+#lirikBerikut{color:#636366;font-size:12px;min-height:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#progres{height:4px;border-radius:99px;background:#2c2c2e;margin:10px 4px 2px;overflow:hidden}
 #progres i{display:block;height:100%;width:0;border-radius:99px;background:#fff;transition:width .3s linear}
-#kontrolMusik{margin-top:10px;display:flex;justify-content:center;align-items:center;gap:14px}
-#kontrolMusik button{background:none;color:#fff;border:0;border-radius:50%;width:40px;height:40px;cursor:pointer;font-size:17px;transition:background .2s,transform .15s}
+#kontrolMusik{margin-top:6px;display:flex;justify-content:center;align-items:center;gap:10px}
+#kontrolMusik button{background:none;color:#fff;border:0;border-radius:50%;width:36px;height:36px;cursor:pointer;font-size:15px;transition:background .2s,transform .15s}
 #kontrolMusik button:hover{background:#1c1c1e}
 #kontrolMusik button:active{transform:scale(.92)}
-#kontrolMusik #musikToggle{background:#fff;color:#000;width:48px;height:48px;font-size:19px}
+#kontrolMusik #musikToggle{background:#fff;color:#000;width:44px;height:44px;font-size:17px}
 #kontrolMusik button:disabled{opacity:.3;cursor:default}
-#tab-fokus{text-align:center;padding-top:8px}
+#tab-fokus{text-align:center;padding-top:4px}
 #tab-fokus small,#tab-catatan small{color:#8e8e93;display:block;font-size:12px}
-#pomo{font-size:64px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;display:block;margin:4px 0 16px}
-#tab-fokus button{background:#2dd4bf;color:#04211d;border:0;border-radius:99px;padding:9px 24px;cursor:pointer;font-weight:650;font:inherit;transition:filter .2s}
+#pomo{font-size:48px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;display:block;margin:2px 0 10px}
+#tab-fokus button{background:#2dd4bf;color:#04211d;border:0;border-radius:99px;padding:7px 20px;cursor:pointer;font-weight:650;font:inherit;transition:filter .2s}
 #tab-fokus button:hover{filter:brightness(1.1)}
 #tab-fokus button.ghost{background:#2c2c2e;color:#fff;margin-left:8px}
-textarea{width:100%;height:190px;margin-top:8px;background:#1c1c1e;border:0;border-radius:20px;padding:14px 16px;outline:0;resize:none;color:#fff;font:inherit;user-select:text}
+textarea{width:100%;height:165px;margin-top:6px;background:#1c1c1e;border:0;border-radius:20px;padding:14px 16px;outline:0;resize:none;color:#fff;font:inherit;user-select:text}
 textarea::placeholder{color:#48484a}
