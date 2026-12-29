@@ -6,7 +6,7 @@ body.buka #island{border-radius:0 0 32px 32px}
 body.buka #kecil{display:none}
 .titik{width:8px;height:8px;border-radius:50%;background:#2dd4bf;flex:none;box-shadow:0 0 10px rgba(45,212,191,.8)}
 #pomoKecil{color:#2dd4bf;font-variant-numeric:tabular-nums}
-#laguKecil{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-weight:600}
+#laguKecil{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-weight:600;transition:font-size .35s ease}
 #eq{display:none;align-items:flex-end;gap:2.5px;height:14px;flex:none}
 #eq i{width:3px;border-radius:2px;background:#2dd4bf;height:5px}
 body.main #eq{display:flex}

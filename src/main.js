@@ -108,19 +108,32 @@ function posisiKini() {
   return Math.min(media.posisi + maju, media.durasi || Infinity);
 }
 
-// Lebar notch kecil mengikuti panjang baris lirik aktif: diukur pakai canvas
-// dengan font yang sama, dibatasi 200-520px, sisanya ellipsis.
+// Lebar notch kecil mengikuti panjang baris lirik aktif: diukur pakai canvas,
+// memanjang sampai 720px; kalau masih kepanjangan font menyusut (min 11px)
+// supaya lirik tampil full satu baris, tidak kepotong titik-titik.
 const ukurCtx = document.createElement('canvas').getContext('2d');
-function lebarNotch(teks) {
-  if (!teks) return 200;
+const FONT_DASAR = 14, FONT_MIN = 11, LEBAR_MIN = 200, LEBAR_MAKS = 720;
+function ukurNotch(teks) {
+  if (!teks) return [LEBAR_MIN, FONT_DASAR];
   const gaya = getComputedStyle($('laguKecil'));
-  ukurCtx.font = `${gaya.fontWeight} ${gaya.fontSize} ${gaya.fontFamily}`;
-  let lebar = ukurCtx.measureText(teks).width + 78; // padding + titik + eq + gap
-  if (!$('pomoKecil').hidden) lebar += 58;
-  return Math.round(Math.min(520, Math.max(200, lebar)));
+  ukurCtx.font = `${gaya.fontWeight} ${FONT_DASAR}px ${gaya.fontFamily}`;
+  const teksLebar = ukurCtx.measureText(teks).width;
+  let overhead = 78; // padding + titik + eq + gap
+  if (!$('pomoKecil').hidden) overhead += 58;
+  if (teksLebar + overhead <= LEBAR_MAKS) {
+    return [Math.round(Math.max(LEBAR_MIN, teksLebar + overhead)), FONT_DASAR];
+  }
+  const font = Math.max(FONT_MIN, FONT_DASAR * (LEBAR_MAKS - overhead) / teksLebar);
+  const lebar = Math.min(LEBAR_MAKS, teksLebar * font / FONT_DASAR + overhead);
+  return [Math.round(lebar), Math.round(font * 10) / 10];
 }
+let fontKecil = FONT_DASAR;
 function sesuaikanLebar(teks) {
-  const lebar = lebarNotch(teks);
+  const [lebar, font] = ukurNotch(teks);
+  if (Math.abs(font - fontKecil) >= 0.5) {
+    fontKecil = font;
+    $('laguKecil').style.fontSize = font + 'px';
+  }
   if (Math.abs(KECIL[0] - lebar) > 2) { KECIL = [lebar, 44]; if (!buka) ubahUkuran(KECIL, true); }
 }
 
