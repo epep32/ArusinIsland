@@ -1,0 +1,72 @@
+name: build arusin island (windows)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: bikin ikon
+        run: python scripts/make_icon.py
+      - name: pasang tauri cli
+        run: npm install
+      - name: build exe portable
+        run: npm run tauri build -- --no-bundle
+      - name: build installer nsis
+        run: npm run tauri build -- --bundles nsis
+      - name: siapkan artifact
+        shell: pwsh
+        run: |
+          Copy-Item src-tauri/target/release/arusin-island.exe Arusin-Island.exe
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          Copy-Item $setup.FullName Arusin-Island-Setup.exe
+          Get-Item Arusin-Island.exe, Arusin-Island-Setup.exe | Select-Object Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arusin-island-windows-exe
+          path: |
+            Arusin-Island.exe
+            Arusin-Island-Setup.exe
+
+  release:
+    needs: [windows-exe]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: hasil
+      - name: terbitkan release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0-${{ github.run_number }}
+          name: Arusin Island v0.1.0 (build ${{ github.run_number }})
+          prerelease: true
+          body: |
+            Arusin Island, pill Dynamic Island untuk Windows (Tauri v2 + Rust),
+            bagian dari ekosistem Arus. Terinspirasi konsep luna-land,
+            kode ditulis sendiri dari nol.
+
+            Fitur: pill melayang selalu di atas di tengah atas layar,
+            jam saat kecil, klik mengembang jadi panel jam + tanggal,
+            timer pomodoro, catatan cepat tersimpan lokal, bisa digeser,
+            tray icon tampil/sembunyi/keluar.
+
+            - `Arusin-Island-Setup.exe` installer Windows (disarankan),
+              tanpa hak admin.
+            - `Arusin-Island.exe` Windows portable, tanpa instal.
+            Keduanya butuh WebView2 Runtime (biasanya sudah ada di
+            Windows 10/11; installer mengunduhnya otomatis kalau belum ada).
+          files: |
+            hasil/arusin-island-windows-exe/Arusin-Island-Setup.exe
+            hasil/arusin-island-windows-exe/Arusin-Island.exe
