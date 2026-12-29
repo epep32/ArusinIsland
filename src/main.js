@@ -35,32 +35,55 @@ function terapkanSetting() {
   if (!setting.tampilBaterai) { $('bateraiKecil').hidden = true; $('bateraiPanel').hidden = true; }
   else pollBaterai();
   KECIL = [KECIL[0], TINGGI_KECIL()];
-  if (invoke) ubahUkuran(buka ? UKURAN_PANEL() : KECIL, true);
+  if (invoke) resizeSekali(buka ? UKURAN_PANEL() : KECIL);
 }
 
-// Animasi ukuran jendela dari Rust supaya tengah-atas tetap jadi jangkar,
-// area transparan tidak menghalangi klik aplikasi di bawahnya.
+// Buka/tutup: jendela di-resize SEKALI ke ukuran akhir, gerakannya
+// animasi transform CSS (GPU). Dulu resize per frame lewat invoke ke Rust
+// bikin animasi patah-patah karena tiap frame repaint jendela transparan.
+let timerTutup = null;
+function resizeSekali([w, h]) {
+  invoke?.('atur_ukuran', { lebar: w, tinggi: h, monitor: setting.monitor }).catch(() => {});
+}
+// Lebar notch mengikuti lirik: tetap animasi, tapi invoke dibatasi ~30fps
+// dan hanya kalau ukurannya benar-benar berubah.
 function ubahUkuran([w, h], halus = false) {
   if (!invoke) return;
+  if (!halus) { resizeSekali([w, h]); return; }
   cancelAnimationFrame(anim);
   const dari = [innerWidth, innerHeight], mulai = performance.now();
+  let terakhir = 0, kirimTerakhir = '';
   const langkah = t => {
-    const p = Math.min(1, (t - mulai) / (halus ? 350 : 420)), c = 1.35;
-    const e = halus ? 1 - Math.pow(1 - p, 3) : 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2);
-    invoke('atur_ukuran', {
-      lebar: Math.round(dari[0] + (w - dari[0]) * e),
-      tinggi: Math.round(dari[1] + (h - dari[1]) * e), monitor: setting.monitor,
-    }).catch(() => {});
+    const p = Math.min(1, (t - mulai) / 320);
+    if (p < 1 && t - terakhir < 33) { anim = requestAnimationFrame(langkah); return; }
+    terakhir = t;
+    const e = 1 - Math.pow(1 - p, 3);
+    const lebar = Math.round(dari[0] + (w - dari[0]) * e);
+    const tinggi = Math.round(dari[1] + (h - dari[1]) * e);
+    const kunci = lebar + 'x' + tinggi;
+    if (kunci !== kirimTerakhir) { kirimTerakhir = kunci; resizeSekali([lebar, tinggi]); }
     if (p < 1) anim = requestAnimationFrame(langkah);
   };
   anim = requestAnimationFrame(langkah);
 }
 function setBuka(nilai) {
-  buka = nilai;
-  document.body.classList.toggle('buka', buka);
-  ubahUkuran(buka ? UKURAN_PANEL() : KECIL);
+  clearTimeout(timerTutup);
+  cancelAnimationFrame(anim);
+  if (nilai) {
+    buka = true;
+    document.body.classList.remove('menutup');
+    resizeSekali(UKURAN_PANEL());
+    document.body.classList.add('buka');
+  } else if (buka) {
+    // Kecilkan pakai transform dulu, resize jendela sekali sesudahnya.
+    document.body.classList.add('menutup');
+    timerTutup = setTimeout(() => {
+      buka = false;
+      document.body.classList.remove('buka', 'menutup');
+      resizeSekali(KECIL);
+    }, 240);
+  }
 }
-
 // ---- Buka/tutup: klik + hover. Posisi terkunci tengah atas layar,
 // notch tidak bisa digeser/digerakkan dengan klik-drag. ----
 let timerHover = null, tahanHover = false;
@@ -78,13 +101,17 @@ $('island').addEventListener('mouseleave', () => {
 });
 
 // ---- Jam, tanggal, baterai ----
+let jamTerakhir = '';
 function jam() {
   const d = new Date(), hh = String(d.getHours()).padStart(2, '0'), mm = String(d.getMinutes()).padStart(2, '0');
-  $('jamKecil').textContent = `${hh}:${mm}`;
-  $('jamBesar').textContent = `${hh}:${mm}`;
+  const teks = `${hh}:${mm}`;
+  if (teks === jamTerakhir) return;
+  jamTerakhir = teks;
+  $('jamKecil').textContent = teks;
+  $('jamBesar').textContent = teks;
   $('tanggal').textContent = d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short' });
 }
-jam(); setInterval(jam, 1000);
+jam(); setInterval(jam, 5000);
 
 function gambarBaterai(b) {
   const r = 9, keliling = 2 * Math.PI * r;
@@ -176,7 +203,7 @@ async function pollPrivasi() {
     $('privasi').hidden = !(p?.kamera || p?.mikrofon);
   } catch { $('privasi').hidden = true; }
 }
-pollPrivasi(); setInterval(pollPrivasi, 3000);
+pollPrivasi(); setInterval(pollPrivasi, 8000);
 let volumeTerakhir = null, timerHud = null;
 async function pollVolume() {
   if (!setting.hudVolume) return;
@@ -193,7 +220,7 @@ async function pollVolume() {
     volumeTerakhir = kunci;
   } catch { /* bukan Windows */ }
 }
-pollVolume(); setInterval(pollVolume, 700);
+pollVolume(); setInterval(pollVolume, 1200);
 
 // ---- Pilihan monitor ----
 invoke?.('daftar_monitor').then(daftar => {
@@ -368,7 +395,7 @@ dengar?.('tray-setting', () => { setBuka(true); pilihTab('setting'); });
 terapkanSetting();
 
 // ---- Lirik sinkron: info lagu dari SMTC lewat Rust, lirik dari LRCLIB ----
-let media = null, mediaPada = 0, kunciLagu = '', lirik = null, indeksAktif = -2;
+let media = null, mediaPada = 0, kunciLagu = '', lirik = null, indeksAktif = -2, coverKunci = '', coverSimpan = null;
 const cacheLirik = new Map();
 
 function parseLrc(teks) {
@@ -461,13 +488,17 @@ function tampilMusik() {
   $('jamKecil').hidden = ada;
   document.body.classList.toggle('main', !!(ada && media.main));
   if (!ada) { sesuaikanLebar(''); return; }
-  $('judulLagu').textContent = media.judul;
-  $('artisLagu').textContent = media.artis;
-  if (tampilMusik.coverTerakhir !== (media.cover || '')) {
-    tampilMusik.coverTerakhir = media.cover || '';
-    $('coverImg').hidden = !media.cover;
-    $('coverNada').hidden = !!media.cover;
-    if (media.cover) $('coverImg').src = media.cover;
+  if (tampilMusik.laguTerakhir !== kunciLagu) {
+    tampilMusik.laguTerakhir = kunciLagu;
+    $('judulLagu').textContent = media.judul;
+    $('artisLagu').textContent = media.artis;
+  }
+  if (media.cover_kunci !== coverKunci) {
+    coverKunci = media.cover_kunci || '';
+    coverSimpan = media.cover || null;
+    $('coverImg').hidden = !coverSimpan;
+    $('coverNada').hidden = !!coverSimpan;
+    if (coverSimpan) $('coverImg').src = coverSimpan;
     else $('coverImg').removeAttribute('src');
   }
   $('musikToggle').textContent = media.main ? '⏸' : '▶';
@@ -497,16 +528,16 @@ function tampilMusik() {
     $('laguKecil').classList.remove('ganti'); void $('laguKecil').offsetWidth;
     $('laguKecil').classList.add('ganti');
   }
-  $('lirikBerikut').textContent = berikut;
+  if ($('lirikBerikut').textContent !== berikut) $('lirikBerikut').textContent = berikut;
   const teksNotch = setting.tampilLirik ? (aktif || media.judul) : media.judul;
-  $('laguKecil').textContent = teksNotch;
+  if ($('laguKecil').textContent !== teksNotch) $('laguKecil').textContent = teksNotch;
   sesuaikanLebar(teksNotch);
-  $('progresIsi').style.width = (media.durasi ? Math.min(100, posisiKini() / media.durasi * 100) : 0) + '%';
+  $('progresIsi').style.transform = `scaleX(${media.durasi ? Math.min(1, posisiKini() / media.durasi) : 0})`;
 }
 
 async function pollMedia() {
   try {
-    const m = await invoke?.('media_now');
+    const m = await invoke?.('media_now', { coverKunci: coverKunci || null });
     media = m?.judul ? m : null;
     mediaPada = performance.now();
     const kunci = media ? `${media.judul}|${media.artis}|${Math.round(media.durasi)}` : '';
@@ -518,9 +549,13 @@ async function pollMedia() {
   } catch { media = null; }
   tampilMusik();
 }
-pollMedia();
-setInterval(pollMedia, 1000);
-setInterval(tampilMusik, 250);
+async function loopMedia() {
+  await pollMedia();
+  // Lagi main: 1 detik biar lirik sinkron. Jeda/tidak ada lagu: santai.
+  setTimeout(loopMedia, media?.main ? 1000 : 3000);
+}
+loopMedia();
+setInterval(() => { if (media?.main || buka) tampilMusik(); }, 250);
 
 for (const [id, aksi] of [['musikToggle', 'toggle'], ['musikNext', 'next'], ['musikPrev', 'prev']]) {
   $(id).onclick = async () => { await invoke?.('media_control', { aksi }).catch(() => {}); setTimeout(pollMedia, 300); };

@@ -11,6 +11,18 @@ fn atur_ukuran(window: Window, lebar: f64, tinggi: f64, monitor: Option<usize>) 
     // Posisi terkunci: selalu tengah atas monitor utama (y=0),
     // jadi notch tidak bisa digeser ke mana pun.
     let skala = window.scale_factor().map_err(|e| e.to_string())?;
+    // Cache titik tengah monitor 5 detik: enumerasi monitor tiap resize
+    // bikin animasi lebar patah-patah.
+    use std::sync::Mutex;
+    static CACHE_MONITOR: Mutex<Option<(Option<usize>, std::time::Instant, f64)>> = Mutex::new(None);
+    if let Ok(cache) = CACHE_MONITOR.lock() {
+        if let Some((m, kapan, tengah)) = *cache {
+            if m == monitor && kapan.elapsed() < std::time::Duration::from_secs(5) {
+                window.set_size(LogicalSize::new(lebar, tinggi)).map_err(|e| e.to_string())?;
+                return window.set_position(LogicalPosition::new(tengah - lebar / 2.0, 0.0)).map_err(|e| e.to_string());
+            }
+        }
+    }
     let terpilih = monitor
         .and_then(|i| window.available_monitors().ok()?.into_iter().nth(i));
     let tengah_x = match terpilih.or(window.primary_monitor().map_err(|e| e.to_string())?) {
@@ -23,6 +35,9 @@ fn atur_ukuran(window: Window, lebar: f64, tinggi: f64, monitor: Option<usize>) 
             pos.x as f64 / skala + lama.width as f64 / skala / 2.0
         }
     };
+    if let Ok(mut cache) = CACHE_MONITOR.lock() {
+        *cache = Some((monitor, std::time::Instant::now(), tengah_x));
+    }
     window
         .set_size(LogicalSize::new(lebar, tinggi))
         .map_err(|e| e.to_string())?;
@@ -49,6 +64,7 @@ struct MediaInfo {
     bisa_prev: bool,
     bisa_seek: bool,
     cover: Option<String>,
+    cover_kunci: String,
 }
 
 #[cfg(windows)]
@@ -112,7 +128,7 @@ fn baca_cover(
 }
 
 #[cfg(windows)]
-fn baca_media() -> Option<MediaInfo> {
+fn baca_media(cover_kunci_punya: Option<String>) -> Option<MediaInfo> {
     use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus;
     let sesi = sesi_media()?;
     let props = sesi.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
@@ -148,12 +164,20 @@ fn baca_media() -> Option<MediaInfo> {
         .AlbumTitle()
         .map(|v| v.to_string_lossy())
         .unwrap_or_default();
-    let cover = baca_cover(&props, &format!("{judul}|{artis}|{album}"));
+    let cover_kunci = format!("{judul}|{artis}|{album}");
+    // Data URL cover bisa ratusan KB; kirim hanya kalau lagu berganti,
+    // jangan tiap poll 1 detik (bikin IPC + GC webview berat).
+    let cover = if cover_kunci_punya.as_deref() == Some(cover_kunci.as_str()) {
+        None
+    } else {
+        baca_cover(&props, &cover_kunci)
+    };
     Some(MediaInfo {
         judul,
         artis,
         album,
         cover,
+        cover_kunci,
         durasi,
         posisi,
         main,
@@ -177,13 +201,13 @@ fn baca_media() -> Option<MediaInfo> {
 }
 
 #[cfg(not(windows))]
-fn baca_media() -> Option<MediaInfo> {
+fn baca_media(cover_kunci_punya: Option<String>) -> Option<MediaInfo> {
     None
 }
 
 #[tauri::command]
-async fn media_now() -> Option<MediaInfo> {
-    tauri::async_runtime::spawn_blocking(baca_media)
+async fn media_now(cover_kunci: Option<String>) -> Option<MediaInfo> {
+    tauri::async_runtime::spawn_blocking(move || baca_media(cover_kunci))
         .await
         .ok()
         .flatten()
@@ -398,14 +422,22 @@ fn perangkat_aktif(perangkat: &str) -> bool {
     false
 }
 
+#[cfg(windows)]
+fn baca_privasi() -> Privasi {
+    Privasi {
+        kamera: perangkat_aktif("webcam"),
+        mikrofon: perangkat_aktif("microphone"),
+    }
+}
+
 #[tauri::command]
-fn privasi() -> Privasi {
+async fn privasi() -> Privasi {
+    // reg.exe dua proses; jalan di blocking thread, jangan blokir UI.
     #[cfg(windows)]
     {
-        Privasi {
-            kamera: perangkat_aktif("webcam"),
-            mikrofon: perangkat_aktif("microphone"),
-        }
+        tauri::async_runtime::spawn_blocking(baca_privasi)
+            .await
+            .unwrap_or(Privasi { kamera: false, mikrofon: false })
     }
     #[cfg(not(windows))]
     {
@@ -489,7 +521,7 @@ pub fn run() {
             let keluar = MenuItem::with_id(app, "keluar", "Keluar", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&tampil, &minimal, &mascot, &setting, &keluar])?;
             TrayIconBuilder::with_id("arusin-island")
-                .icon(app.default_window_icon().cloned().expect("ikon bawaan"))
+                .icon(app.default_window_icon().cloned().unwrap_or_else(|| tauri::image::Image::new_owned(vec![0, 0, 0, 0], 1, 1)))
                 .tooltip("Arusin Island")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
