@@ -53,6 +53,7 @@
         </div>
         <div id="lirikAktif"></div>
         <div id="lirikBerikut"></div>
+        <div id="lirikTerjemah" hidden></div>
         <div id="progres"><i id="progresIsi"></i></div>
         <div id="kontrolMusik">
           <button id="musikPrev" title="Sebelumnya">⏮</button>
@@ -103,6 +104,7 @@
     </section>
     <section id="tab-shelf" class="tab">
       <div id="shelfDrop">seret file ke sini buat dititip</div>
+      <div id="transferInfo" hidden></div>
       <ul id="shelfDaftar"></ul>
       <div id="shelfKosong">shelf kosong</div>
     </section>
@@ -137,6 +139,8 @@
             <div class="setBaris"><span>Tampilkan baterai</span><button class="saklar" data-set="tampilBaterai" role="switch"></button></div>
             <div class="setBaris"><span>Privacy dots</span><button class="saklar" data-set="tampilPrivasi" role="switch"></button></div>
             <div class="setBaris"><span>HUD volume</span><button class="saklar" data-set="hudVolume" role="switch"></button></div>
+            <div class="setBaris"><span>Sembunyi saat fullscreen</span><button class="saklar" data-set="sadarFullscreen" role="switch"></button></div>
+            <div class="setBaris"><span>MCP bridge (lokal)</span><button class="saklar" data-set="mcpBridge" role="switch"></button></div>
             <div class="setBaris"><span>Cek update</span><button class="saklar" data-set="cekUpdate" role="switch"></button></div>
           </div>
           <div class="kat" id="kat-display">
@@ -169,6 +173,7 @@
           <div class="kat" id="kat-music">
             <div class="setBaris"><span>Lirik di notch</span><button class="saklar" data-set="tampilLirik" role="switch"></button></div>
             <div class="setBaris"><span>Animasi eq bars</span><button class="saklar" data-set="tampilEq" role="switch"></button></div>
+            <div class="setBaris"><span>Terjemahan lirik</span><button class="saklar" data-set="terjemahLirik" role="switch"></button></div>
             <div class="setBaris"><span>Klik lirik buat seek</span><button class="saklar" data-set="seekLirik" role="switch"></button></div>
           </div>
           <div class="kat" id="kat-todo">
@@ -194,6 +199,7 @@
             </div>
           </div>
           <div class="kat" id="kat-shelf">
+            <div class="setBaris"><span>Terima file dari HP (WiFi)</span><button class="saklar" data-set="transferHp" role="switch"></button></div>
             <div class="setBaris"><span>Klik file buat buka</span><button class="saklar" data-set="shelfKlikBuka" role="switch"></button></div>
             <div class="setBaris"><span>Kosongkan shelf</span><button class="tombolKecil" id="shelfBersih">Bersihkan</button></div>
           </div>

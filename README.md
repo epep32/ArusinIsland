@@ -41,13 +41,23 @@ dengan Tauri v2 + Rust, bukan salinan keduanya.
   plus tombol sebelumnya / putar-jeda / berikutnya. Kalau lirik tidak
   ketemu, yang tampil judul lagunya saja.
 
+- Terjemahan lirik real-time (toggle di Setting > Music and lyrics,
+  MyMemory gratis tanpa key, cache per baris).
+- Transfer file dari HP lewat WiFi lokal (toggle di Setting > Shelf,
+  server HTTP kecil bawaan Rust std, maks 200 MB, file masuk
+  Downloads/ArusinIsland). Server hanya jalan kalau toggle nyala.
+- MCP bridge lokal (toggle di Setting > General, default mati):
+  status musik/pomodoro/todo/minum lewat HTTP JSON di port 47822.
+- Sadar fullscreen: notch sembunyi saat aplikasi fullscreen
+  (toggle di Setting > General).
+
 ## Belum ada (tahap berikutnya)
 
-- Transfer file dari HP secara offline (butuh server lokal + aplikasi
-  HP, terlalu besar buat sekarang).
-- Voice type (whisper lokal butuh model ratusan MB) dan MCP bridge.
-- HUD kecerahan dan audio output switcher (API Windows-nya tidak
-  resmi/rumit, rawan gagal).
+- Voice type: whisper lokal butuh model 75-500 MB plus tangkap
+  mikrofon, dan speech recognition bawaan Windows (SAPI) API COM-nya
+  rumit tanpa crate tambahan. Dilewati biar tetap enteng.
+- HUD kecerahan dan audio output switcher (IPolicyConfig API tidak
+  resmi tanpa binding di windows crate, rawan gagal compile).
 
 ## Build
 

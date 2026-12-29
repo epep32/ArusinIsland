@@ -486,6 +486,352 @@ async fn volume() -> Option<Volume> {
     tauri::async_runtime::spawn_blocking(baca_volume).await.ok().flatten()
 }
 
+
+#[tauri::command]
+fn tampil(window: Window) -> Result<(), String> {
+    window.show().map_err(|e| e.to_string())
+}
+
+// Sadar fullscreen: jendela foreground menutupi seluruh layar utama
+// (selain desktop) = aplikasi fullscreen, notch sembunyi dulu.
+#[cfg(windows)]
+fn layar_penuh_impl() -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetForegroundWindow, GetSystemMetrics, GetWindowRect, SM_CXSCREEN,
+        SM_CYSCREEN,
+    };
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return false;
+        }
+        let mut kelas = [0u16; 64];
+        let n = GetClassNameW(hwnd, &mut kelas);
+        let nama = String::from_utf16_lossy(&kelas[..n.max(0) as usize]);
+        if nama == "Progman" || nama == "WorkerW" || nama == "Shell_TrayWnd" {
+            return false;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            return false;
+        }
+        rect.left <= 0
+            && rect.top <= 0
+            && rect.right >= GetSystemMetrics(SM_CXSCREEN)
+            && rect.bottom >= GetSystemMetrics(SM_CYSCREEN)
+    }
+}
+
+#[tauri::command]
+fn layar_penuh() -> bool {
+    #[cfg(windows)]
+    {
+        layar_penuh_impl()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+// ---- Server lokal kecil (std saja, tanpa crate): transfer file HP dan
+// MCP bridge. Hanya jalan kalau toggle-nya dinyalakan user. ----
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+static TRANSFER_NYALA: AtomicBool = AtomicBool::new(false);
+static TRANSFER_JALAN: AtomicBool = AtomicBool::new(false);
+static MCP_NYALA: AtomicBool = AtomicBool::new(false);
+static MCP_JALAN: AtomicBool = AtomicBool::new(false);
+static MCP_STATUS: Mutex<String> = Mutex::new(String::new());
+const PORT_TRANSFER: u16 = 47821;
+const PORT_MCP: u16 = 47822;
+const MAKS_TRANSFER: u64 = 200 * 1024 * 1024;
+
+fn ip_lokal() -> String {
+    UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("8.8.8.8:80")?;
+            s.local_addr()
+        })
+        .map(|a| a.ip().to_string())
+        .unwrap_or_else(|_| "127.0.0.1".into())
+}
+
+fn mulai_server(
+    port: u16,
+    nyala: &'static AtomicBool,
+    jalan: &'static AtomicBool,
+    tangani: fn(TcpStream),
+) -> bool {
+    if jalan.swap(true, Ordering::SeqCst) {
+        return true;
+    }
+    let listener = match TcpListener::bind(("0.0.0.0", port)) {
+        Ok(l) => l,
+        Err(_) => {
+            jalan.store(false, Ordering::SeqCst);
+            return false;
+        }
+    };
+    let _ = listener.set_nonblocking(true);
+    std::thread::spawn(move || {
+        while nyala.load(Ordering::SeqCst) {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    std::thread::spawn(move || tangani(stream));
+                }
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(200)),
+            }
+        }
+        jalan.store(false, Ordering::SeqCst);
+    });
+    true
+}
+
+fn balas(stream: &mut TcpStream, status: &str, tipe: &str, isi: &[u8]) {
+    let kepala = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {tipe}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        isi.len()
+    );
+    let _ = stream.write_all(kepala.as_bytes());
+    let _ = stream.write_all(isi);
+}
+
+// Baca header HTTP, kembalikan (baris pertama, header mentah, sisa body).
+fn baca_kepala(stream: &mut TcpStream) -> Option<(String, String, Vec<u8>)> {
+    let mut buf = Vec::new();
+    let mut potong = [0u8; 4096];
+    loop {
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            let kepala = String::from_utf8_lossy(&buf[..pos]).into_owned();
+            let baris = kepala.lines().next().unwrap_or("").to_string();
+            return Some((baris, kepala, buf[pos + 4..].to_vec()));
+        }
+        if buf.len() > 16384 {
+            return None;
+        }
+        match stream.read(&mut potong) {
+            Ok(0) | Err(_) => return None,
+            Ok(n) => buf.extend_from_slice(&potong[..n]),
+        }
+    }
+}
+
+fn nilai_header<'a>(kepala: &'a str, nama: &str) -> Option<&'a str> {
+    kepala.lines().skip(1).find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        if k.trim().eq_ignore_ascii_case(nama) {
+            Some(v.trim())
+        } else {
+            None
+        }
+    })
+}
+
+const HALAMAN_UPLOAD: &str = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Arusin Island</title><body style='font-family:system-ui;background:#111;color:#eee;text-align:center;padding:40px 20px'><h2>Kirim file ke PC</h2><form method=post action=/upload enctype=multipart/form-data><input type=file name=file required><br><br><button style='padding:12px 28px;border-radius:99px;border:0;font-size:16px'>Kirim</button></form><p style='color:#888'>maks 200 MB, WiFi yang sama</p>";
+
+fn tangani_transfer(mut stream: TcpStream) {
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(120)));
+    let Some((baris, kepala, sisa)) = baca_kepala(&mut stream) else { return };
+    if baris.starts_with("GET ") {
+        balas(&mut stream, "200 OK", "text/html; charset=utf-8", HALAMAN_UPLOAD.as_bytes());
+        return;
+    }
+    if !baris.starts_with("POST /upload") {
+        balas(&mut stream, "404 Not Found", "text/plain", b"tidak ada");
+        return;
+    }
+    let total: u64 = nilai_header(&kepala, "content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    if total == 0 || total > MAKS_TRANSFER + 65536 {
+        balas(&mut stream, "413 Payload Too Large", "text/plain", b"file kegedean, maks 200 MB");
+        return;
+    }
+    let boundary = nilai_header(&kepala, "content-type")
+        .and_then(|v| v.split("boundary=").nth(1))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if boundary.is_empty() {
+        balas(&mut stream, "400 Bad Request", "text/plain", b"boundary kosong");
+        return;
+    }
+    // Kepala part multipart: cari filename, lalu isi file sesudahnya.
+    let mut buf = sisa;
+    let mut potong = [0u8; 8192];
+    let awal_isi = loop {
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos + 4;
+        }
+        if buf.len() > 65536 {
+            balas(&mut stream, "400 Bad Request", "text/plain", b"part tidak valid");
+            return;
+        }
+        match stream.read(&mut potong) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => buf.extend_from_slice(&potong[..n]),
+        }
+    };
+    let kepala_part = String::from_utf8_lossy(&buf[..awal_isi]).into_owned();
+    let nama_mentah = kepala_part
+        .split("filename=\"")
+        .nth(1)
+        .and_then(|v| v.split('"').next())
+        .unwrap_or("file");
+    let nama: String = nama_mentah
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("file")
+        .chars()
+        .filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+        .collect();
+    let nama = if nama.trim().is_empty() { "file".to_string() } else { nama };
+    let folder = std::env::var_os("USERPROFILE")
+        .map(|h| std::path::PathBuf::from(h).join("Downloads").join("ArusinIsland"))
+        .unwrap_or_else(std::env::temp_dir);
+    if std::fs::create_dir_all(&folder).is_err() {
+        balas(&mut stream, "500 Internal Server Error", "text/plain", b"folder gagal dibuat");
+        return;
+    }
+    let mut tujuan = folder.join(&nama);
+    let mut nomor = 1;
+    while tujuan.exists() {
+        let batang = std::path::Path::new(&nama)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".into());
+        let ext = std::path::Path::new(&nama)
+            .extension()
+            .map(|s| format!(".{}", s.to_string_lossy()))
+            .unwrap_or_default();
+        tujuan = folder.join(format!("{batang} ({nomor}){ext}"));
+        nomor += 1;
+    }
+    let Ok(mut berkas) = std::fs::File::create(&tujuan) else {
+        balas(&mut stream, "500 Internal Server Error", "text/plain", b"file gagal dibuat");
+        return;
+    };
+    // Stream isi file, berhenti di delimiter penutup multipart.
+    let penutup = format!("\r\n--{boundary}").into_bytes();
+    let mut sisa_buf = buf[awal_isi..].to_vec();
+    let mut tertulis: u64 = 0;
+    loop {
+        if let Some(pos) = sisa_buf.windows(penutup.len()).position(|w| w == penutup.as_slice()) {
+            let _ = berkas.write_all(&sisa_buf[..pos]);
+            tertulis += pos as u64;
+            break;
+        }
+        if sisa_buf.len() > penutup.len() {
+            let aman = sisa_buf.len() - penutup.len();
+            if berkas.write_all(&sisa_buf[..aman]).is_err() {
+                return;
+            }
+            tertulis += aman as u64;
+            sisa_buf.drain(..aman);
+            if tertulis > MAKS_TRANSFER {
+                drop(berkas);
+                let _ = std::fs::remove_file(&tujuan);
+                balas(&mut stream, "413 Payload Too Large", "text/plain", b"file kegedean, maks 200 MB");
+                return;
+            }
+        }
+        match stream.read(&mut potong) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => sisa_buf.extend_from_slice(&potong[..n]),
+        }
+    }
+    let pesan = format!(
+        "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><body style='font-family:system-ui;background:#111;color:#eee;text-align:center;padding:40px 20px'><h2>Berhasil terkirim</h2><p>{} ({} KB) masuk Downloads/ArusinIsland</p><a href=/ style='color:#2dd4bf'>kirim lagi</a>",
+        nama,
+        tertulis / 1024
+    );
+    balas(&mut stream, "200 OK", "text/html; charset=utf-8", pesan.as_bytes());
+}
+
+#[tauri::command]
+fn transfer_atur(aktif: bool) -> Option<String> {
+    TRANSFER_NYALA.store(aktif, Ordering::SeqCst);
+    if !aktif {
+        return None;
+    }
+    if mulai_server(PORT_TRANSFER, &TRANSFER_NYALA, &TRANSFER_JALAN, tangani_transfer) {
+        Some(format!("http://{}:{}", ip_lokal(), PORT_TRANSFER))
+    } else {
+        None
+    }
+}
+
+fn tangani_mcp(mut stream: TcpStream) {
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(10)));
+    let Some((baris, kepala, mut sisa)) = baca_kepala(&mut stream) else { return };
+    let status = MCP_STATUS
+        .lock()
+        .map(|s| if s.is_empty() { "{}".to_string() } else { s.clone() })
+        .unwrap_or_else(|_| "{}".into());
+    if baris.starts_with("GET /status") {
+        balas(&mut stream, "200 OK", "application/json", status.as_bytes());
+        return;
+    }
+    if baris.starts_with("POST ") {
+        let total: usize = nilai_header(&kepala, "content-length")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+            .min(65536);
+        let mut potong = [0u8; 4096];
+        while sisa.len() < total {
+            match stream.read(&mut potong) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => sisa.extend_from_slice(&potong[..n]),
+            }
+        }
+        let isi = String::from_utf8_lossy(&sisa);
+        // MCP sederhana lewat HTTP JSON: initialize, tools/list, tools/call.
+        let jawaban = if isi.contains("tools/list") {
+            r#"{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"status_arusin","description":"Status musik, pomodoro, todo, minum Arusin Island","inputSchema":{"type":"object","properties":{}}}]}}"#.to_string()
+        } else if isi.contains("tools/call") {
+            format!(
+                r#"{{"jsonrpc":"2.0","id":1,"result":{{"content":[{{"type":"text","text":{}}}]}}}}"#,
+                serde_json::to_string(&status).unwrap_or_else(|_| "\"{}\"".into())
+            )
+        } else {
+            r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","serverInfo":{"name":"arusin-island","version":"0.1.0"},"capabilities":{"tools":{}}}}"#.to_string()
+        };
+        balas(&mut stream, "200 OK", "application/json", jawaban.as_bytes());
+        return;
+    }
+    let info = format!(
+        "{{\"nama\":\"arusin-island\",\"status\":\"http://{}:{}/status\"}}",
+        ip_lokal(),
+        PORT_MCP
+    );
+    balas(&mut stream, "200 OK", "application/json", info.as_bytes());
+}
+
+#[tauri::command]
+fn mcp_atur(aktif: bool) -> Option<String> {
+    MCP_NYALA.store(aktif, Ordering::SeqCst);
+    if !aktif {
+        return None;
+    }
+    if mulai_server(PORT_MCP, &MCP_NYALA, &MCP_JALAN, tangani_mcp) {
+        Some(format!("http://{}:{}", ip_lokal(), PORT_MCP))
+    } else {
+        None
+    }
+}
+
+#[tauri::command]
+fn mcp_status_atur(status: String) {
+    if let Ok(mut s) = MCP_STATUS.lock() {
+        *s = status;
+    }
+}
+
 fn tampil_sembunyi(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         if window.is_visible().unwrap_or(false) {
@@ -499,7 +845,7 @@ fn tampil_sembunyi(app: &tauri::AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![atur_ukuran, sembunyi, media_now, media_control, media_seek, baterai, buka_file, autostart_status, autostart_atur, daftar_monitor, privasi, volume])
+        .invoke_handler(tauri::generate_handler![atur_ukuran, sembunyi, tampil, layar_penuh, transfer_atur, mcp_atur, mcp_status_atur, media_now, media_control, media_seek, baterai, buka_file, autostart_status, autostart_atur, daftar_monitor, privasi, volume])
         .setup(|app| {
             // Posisikan pill di tengah atas monitor utama.
             if let Some(window) = app.get_webview_window("main") {

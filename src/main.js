@@ -7,12 +7,13 @@ const setting = Object.assign(
   { mode: 'minimal', ukuran: 'kecil', warna: '#2dd4bf', opacity: 100, hover: true, autostart: false,
     tampilBaterai: true, tampilLirik: true, tampilEq: true, seekLirik: true,
     todoSembunyiBeres: false, pomoMenit: 25, pomoDiNotch: true, targetMinum: 2000, shelfKlikBuka: true,
-    tampilPrivasi: true, hudVolume: true, cekUpdate: true, monitor: 0 },
+    tampilPrivasi: true, hudVolume: true, cekUpdate: true, monitor: 0,
+    terjemahLirik: false, transferHp: false, mcpBridge: false, sadarFullscreen: true },
   JSON.parse(localStorage.getItem('arusin-island-setting') || '{}'),
 );
 function simpanSetting() { localStorage.setItem('arusin-island-setting', JSON.stringify(setting)); }
 const TINGGI_KECIL = () => setting.ukuran === 'sedang' ? 52 : 44;
-const UKURAN_PANEL = () => setting.ukuran === 'sedang' ? [480, 320] : [400, 280];
+const UKURAN_PANEL = () => setting.ukuran === 'sedang' ? [460, 270] : [380, 230];
 let KECIL = [200, TINGGI_KECIL()];
 let buka = false, anim = null;
 
@@ -169,7 +170,7 @@ function tambahNotif(judul, isi) {
 }
 $('notifBersih').onclick = () => { notif = []; tampilNotif(); };
 tampilNotif();
-const BUILD = 16;
+const BUILD = 20;
 async function cekUpdate() {
   if (!setting.cekUpdate) return;
   try {
@@ -374,6 +375,9 @@ document.querySelectorAll('.saklar[data-set]').forEach(sw => sw.onclick = () => 
   simpanSetting(); terapkanSetting();
   if (kunci === 'todoSembunyiBeres') tampilTodo();
   if (kunci === 'pomoDiNotch') tampilPomo();
+  if (kunci === 'transferHp') aturTransfer();
+  if (kunci === 'mcpBridge') aturMcp();
+  if (kunci === 'terjemahLirik') { indeksAktif = -2; tampilMusik(); }
 });
 $('shelfBersih').onclick = () => { shelf = []; tampilShelf(); };
 $('setOpacity').oninput = e => { setting.opacity = +e.target.value; simpanSetting(); terapkanSetting(); };
@@ -393,6 +397,71 @@ invoke?.('autostart_status').then(aktif => {
 dengar?.('tray-mode', e => { setting.mode = e.payload; simpanSetting(); terapkanSetting(); });
 dengar?.('tray-setting', () => { setBuka(true); pilihTab('setting'); });
 terapkanSetting();
+
+// ---- Terjemahan lirik (MyMemory gratis tanpa key, cache per baris) ----
+const cacheTerjemah = new Map();
+let terjemahUntuk = '';
+async function terjemahkan(teks) {
+  const el = $('lirikTerjemah');
+  if (!setting.terjemahLirik || !teks) { el.hidden = true; return; }
+  if (cacheTerjemah.has(teks)) {
+    const hasil = cacheTerjemah.get(teks);
+    el.textContent = hasil; el.hidden = !hasil; return;
+  }
+  terjemahUntuk = teks;
+  try {
+    const q = new URLSearchParams({ q: teks.slice(0, 450), langpair: 'en|id' });
+    const r = await fetch('https://api.mymemory.translated.net/get?' + q);
+    const data = r.ok ? await r.json() : null;
+    let hasil = data?.responseData?.translatedText || '';
+    if (hasil.toLowerCase() === teks.toLowerCase()) hasil = '';
+    cacheTerjemah.set(teks, hasil);
+    if (terjemahUntuk === teks && setting.terjemahLirik) { el.textContent = hasil; el.hidden = !hasil; }
+  } catch { cacheTerjemah.set(teks, ''); }
+}
+
+// ---- Transfer file HP + MCP bridge: server lokal di Rust,
+// hanya jalan kalau toggle-nya nyala (default mati = nol beban) ----
+async function aturTransfer() {
+  const el = $('transferInfo');
+  try {
+    const alamat = await invoke?.('transfer_atur', { aktif: setting.transferHp });
+    if (setting.transferHp && alamat) {
+      el.innerHTML = '';
+      el.append('dari HP buka ');
+      const b = document.createElement('b'); b.textContent = alamat; el.append(b);
+      el.append(' (WiFi yang sama), file masuk Downloads/ArusinIsland');
+      el.hidden = false;
+    } else el.hidden = true;
+  } catch { el.hidden = true; }
+}
+async function aturMcp() {
+  try { await invoke?.('mcp_atur', { aktif: setting.mcpBridge }); } catch { /* abaikan */ }
+  if (setting.mcpBridge) kirimStatusMcp();
+}
+function kirimStatusMcp() {
+  if (!setting.mcpBridge) return;
+  try { invoke?.('mcp_status_atur', { status: JSON.stringify({
+    musik: media ? { judul: media.judul, artis: media.artis, main: media.main, posisi: Math.round(posisiKini()), durasi: Math.round(media.durasi) } : null,
+    pomodoro: { sisaDetik: sisa, jalan },
+    todo: todo.map(t => ({ teks: t.teks, beres: t.beres })),
+    minumMl: minum.ml,
+  }) }).catch(() => {}); } catch { /* media belum siap */ }
+}
+setInterval(kirimStatusMcp, 5000);
+aturTransfer(); aturMcp();
+
+// ---- Sadar fullscreen: sembunyi saat aplikasi fullscreen ----
+let sembunyiFullscreen = false;
+async function pollFullscreen() {
+  if (!setting.sadarFullscreen || !invoke) return;
+  try {
+    const penuh = await invoke('layar_penuh');
+    if (penuh && !sembunyiFullscreen) { sembunyiFullscreen = true; await invoke('sembunyi').catch(() => {}); }
+    else if (!penuh && sembunyiFullscreen) { sembunyiFullscreen = false; await invoke('tampil').catch(() => {}); }
+  } catch { /* abaikan */ }
+}
+setInterval(pollFullscreen, 2000);
 
 // ---- Lirik sinkron: info lagu dari SMTC lewat Rust, lirik dari LRCLIB ----
 let media = null, mediaPada = 0, kunciLagu = '', lirik = null, indeksAktif = -2, coverKunci = '', coverSimpan = null;
@@ -529,6 +598,7 @@ function tampilMusik() {
     $('laguKecil').classList.add('ganti');
   }
   if ($('lirikBerikut').textContent !== berikut) $('lirikBerikut').textContent = berikut;
+  if (tampilMusik.terjemahTerakhir !== aktif) { tampilMusik.terjemahTerakhir = aktif; terjemahkan(aktif); }
   const teksNotch = setting.tampilLirik ? (aktif || media.judul) : media.judul;
   if ($('laguKecil').textContent !== teksNotch) $('laguKecil').textContent = teksNotch;
   sesuaikanLebar(teksNotch);
