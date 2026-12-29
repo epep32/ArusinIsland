@@ -33,6 +33,129 @@ fn sembunyi(window: Window) -> Result<(), String> {
     window.hide().map_err(|e| e.to_string())
 }
 
+#[derive(serde::Serialize)]
+struct MediaInfo {
+    judul: String,
+    artis: String,
+    album: String,
+    durasi: f64,
+    posisi: f64,
+    main: bool,
+    bisa_toggle: bool,
+    bisa_next: bool,
+    bisa_prev: bool,
+}
+
+#[cfg(windows)]
+fn sesi_media(
+) -> Option<windows::Media::Control::GlobalSystemMediaTransportControlsSession> {
+    use std::sync::Once;
+    use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
+    static MTA: Once = Once::new();
+    MTA.call_once(|| unsafe {
+        let _ = windows::Win32::System::Com::CoIncrementMTAUsage();
+    });
+    let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+        .ok()?
+        .join()
+        .ok()?;
+    manager.GetCurrentSession().ok()
+}
+
+#[cfg(windows)]
+fn baca_media() -> Option<MediaInfo> {
+    use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus;
+    let sesi = sesi_media()?;
+    let props = sesi.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
+    let info = sesi.GetPlaybackInfo().ok()?;
+    let main = info.PlaybackStatus().ok()?
+        == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+    let kontrol = info.Controls().ok();
+    let (mut posisi, mut durasi) = (0.0, 0.0);
+    if let Ok(timeline) = sesi.GetTimelineProperties() {
+        let mulai = timeline.StartTime().map(|t| t.Duration).unwrap_or(0);
+        let akhir = timeline.EndTime().map(|t| t.Duration).unwrap_or(0);
+        let mut pos = timeline.Position().map(|t| t.Duration).unwrap_or(0);
+        // Posisi SMTC bisa basi; majukan sesuai waktu sejak update terakhir.
+        if main {
+            if let Ok(terakhir) = timeline.LastUpdatedTime() {
+                let sekarang = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos() / 100)
+                    .unwrap_or(0) as i64
+                    + 116_444_736_000_000_000;
+                pos += (sekarang - terakhir.UniversalTime).max(0);
+            }
+        }
+        posisi = ((pos - mulai).max(0) as f64) / 10_000_000.0;
+        durasi = ((akhir - mulai).max(0) as f64) / 10_000_000.0;
+        if durasi > 0.0 {
+            posisi = posisi.min(durasi);
+        }
+    }
+    Some(MediaInfo {
+        judul: props.Title().map(|v| v.to_string_lossy()).unwrap_or_default(),
+        artis: props.Artist().map(|v| v.to_string_lossy()).unwrap_or_default(),
+        album: props
+            .AlbumTitle()
+            .map(|v| v.to_string_lossy())
+            .unwrap_or_default(),
+        durasi,
+        posisi,
+        main,
+        bisa_toggle: kontrol
+            .as_ref()
+            .and_then(|k| k.IsPlayPauseToggleEnabled().ok())
+            .unwrap_or(false),
+        bisa_next: kontrol
+            .as_ref()
+            .and_then(|k| k.IsNextEnabled().ok())
+            .unwrap_or(false),
+        bisa_prev: kontrol
+            .as_ref()
+            .and_then(|k| k.IsPreviousEnabled().ok())
+            .unwrap_or(false),
+    })
+}
+
+#[cfg(not(windows))]
+fn baca_media() -> Option<MediaInfo> {
+    None
+}
+
+#[tauri::command]
+async fn media_now() -> Option<MediaInfo> {
+    tauri::async_runtime::spawn_blocking(baca_media)
+        .await
+        .ok()
+        .flatten()
+}
+
+#[cfg(windows)]
+fn kontrol_media(aksi: &str) -> bool {
+    let Some(sesi) = sesi_media() else { return false };
+    let hasil = match aksi {
+        "toggle" => sesi.TryTogglePlayPauseAsync().and_then(|op| op.join()),
+        "next" => sesi.TrySkipNextAsync().and_then(|op| op.join()),
+        "prev" => sesi.TrySkipPreviousAsync().and_then(|op| op.join()),
+        _ => return false,
+    };
+    hasil.unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+fn kontrol_media(_aksi: &str) -> bool {
+    false
+}
+
+#[tauri::command]
+async fn media_control(aksi: String) -> bool {
+    tauri::async_runtime::spawn_blocking(move || kontrol_media(&aksi))
+        .await
+        .unwrap_or(false)
+}
+
+
 fn tampil_sembunyi(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         if window.is_visible().unwrap_or(false) {
@@ -46,7 +169,7 @@ fn tampil_sembunyi(app: &tauri::AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![atur_ukuran, mulai_drag, sembunyi])
+        .invoke_handler(tauri::generate_handler![atur_ukuran, mulai_drag, sembunyi, media_now, media_control])
         .setup(|app| {
             // Posisikan pill di tengah atas monitor utama.
             if let Some(window) = app.get_webview_window("main") {

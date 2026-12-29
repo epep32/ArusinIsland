@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const invoke = window.__TAURI__?.core?.invoke;
-const KECIL = [190, 44], BESAR = [430, 252];
+let KECIL = [190, 44]; const BESAR = [430, 430];
 let buka = false, anim = null;
 
 // Animasi ukuran jendela dari Rust supaya tengah-atas tetap jadi jangkar,
@@ -71,3 +71,86 @@ $('pomoMulai').onclick = () => {
 };
 $('pomoReset').onclick = () => { jalan = false; clearInterval(timer); sisa = DURASI; tampilPomo(); };
 tampilPomo();
+
+
+// Lirik sinkron: info lagu dari SMTC lewat Rust, lirik dari LRCLIB.
+let media = null, mediaPada = 0, kunciLagu = '', lirik = null;
+const cacheLirik = new Map();
+
+function parseLrc(teks) {
+  const baris = [];
+  for (const line of teks.split('\n')) {
+    const cap = [...line.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+    if (!cap.length) continue;
+    const isi = line.replace(/\[[^\]]*\]/g, '').trim();
+    for (const m of cap) baris.push([+m[1] * 60 + +m[2], isi]);
+  }
+  return baris.sort((a, b) => a[0] - b[0]);
+}
+
+async function ambilLirik(m, kunci) {
+  if (cacheLirik.has(kunci)) { lirik = cacheLirik.get(kunci); return; }
+  lirik = null;
+  try {
+    const q = new URLSearchParams({ artist_name: m.artis, track_name: m.judul, album_name: m.album, duration: Math.round(m.durasi) });
+    const r = await fetch('https://lrclib.net/api/get?' + q);
+    const data = r.ok ? await r.json() : null;
+    const hasil = data?.syncedLyrics ? parseLrc(data.syncedLyrics) : [];
+    cacheLirik.set(kunci, hasil);
+    if (kunci === kunciLagu) lirik = hasil;
+  } catch { cacheLirik.set(kunci, []); if (kunci === kunciLagu) lirik = []; }
+}
+
+function posisiKini() {
+  if (!media) return 0;
+  const maju = media.main ? (performance.now() - mediaPada) / 1000 : 0;
+  return Math.min(media.posisi + maju, media.durasi || Infinity);
+}
+
+function tampilMusik() {
+  const ada = !!(media && media.judul);
+  $('musik').hidden = !ada;
+  $('laguKecil').hidden = !ada;
+  $('jamKecil').hidden = ada;
+  const lebar = ada ? 300 : 190;
+  if (KECIL[0] !== lebar) { KECIL = [lebar, 44]; if (!buka) ubahUkuran(KECIL); }
+  if (!ada) return;
+  $('judulLagu').textContent = media.judul;
+  $('artisLagu').textContent = media.artis;
+  $('musikToggle').textContent = media.main ? '⏸' : '▶';
+  $('musikToggle').disabled = !media.bisa_toggle;
+  $('musikNext').disabled = !media.bisa_next;
+  $('musikPrev').disabled = !media.bisa_prev;
+  let aktif = '', berikut = '';
+  if (lirik?.length) {
+    const pos = posisiKini();
+    let i = lirik.findLastIndex(([t]) => t <= pos);
+    if (i >= 0) aktif = lirik[i][1];
+    berikut = lirik[i + 1]?.[1] || '';
+  }
+  $('lirikAktif').textContent = aktif || media.judul;
+  $('lirikBerikut').textContent = berikut;
+  $('laguKecil').textContent = aktif || media.judul;
+}
+
+async function pollMedia() {
+  try {
+    const m = await invoke?.('media_now');
+    media = m?.judul ? m : null;
+    mediaPada = performance.now();
+    const kunci = media ? `${media.judul}|${media.artis}|${Math.round(media.durasi)}` : '';
+    if (kunci !== kunciLagu) {
+      kunciLagu = kunci;
+      lirik = null;
+      if (media) ambilLirik(media, kunci);
+    }
+  } catch { media = null; }
+  tampilMusik();
+}
+pollMedia();
+setInterval(pollMedia, 1000);
+setInterval(tampilMusik, 250);
+
+for (const [id, aksi] of [['musikToggle', 'toggle'], ['musikNext', 'next'], ['musikPrev', 'prev']]) {
+  $(id).onclick = async () => { await invoke?.('media_control', { aksi }).catch(() => {}); setTimeout(pollMedia, 300); };
+}

@@ -17,10 +17,15 @@ Tauri v2 + Rust, bukan salinan repo tersebut.
 - Drag pill atau kepala panel untuk menggeser posisi.
 - Tray icon: klik kiri tampil/sembunyi, menu kanan tampil/sembunyi
   dan keluar.
+- Lirik sinkron: membaca lagu yang sedang diputar dari sesi media
+  Windows (SMTC, mis. Spotify atau browser), mengambil lirik
+  berstempel waktu dari LRCLIB, pill kecil menampilkan baris lirik
+  aktif, panel menampilkan judul, artis, baris aktif dan berikutnya,
+  plus tombol sebelumnya / putar-jeda / berikutnya. Kalau lirik tidak
+  ketemu, yang tampil judul lagunya saja.
 
 ## Belum ada (tahap berikutnya)
 
-- Lirik sinkron lagu yang sedang diputar (SMTC + LRCLIB).
 - Transfer file dari HP secara offline.
 - Voice type (whisper), HUD sistem, MCP bridge.
 
