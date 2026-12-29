@@ -57,7 +57,7 @@ fn sesi_media(
     });
     let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
         .ok()?
-        .join()
+        .get()
         .ok()?;
     manager.GetCurrentSession().ok()
 }
@@ -66,7 +66,7 @@ fn sesi_media(
 fn baca_media() -> Option<MediaInfo> {
     use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus;
     let sesi = sesi_media()?;
-    let props = sesi.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
+    let props = sesi.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
     let info = sesi.GetPlaybackInfo().ok()?;
     let main = info.PlaybackStatus().ok()?
         == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
@@ -135,9 +135,9 @@ async fn media_now() -> Option<MediaInfo> {
 fn kontrol_media(aksi: &str) -> bool {
     let Some(sesi) = sesi_media() else { return false };
     let hasil = match aksi {
-        "toggle" => sesi.TryTogglePlayPauseAsync().and_then(|op| op.join()),
-        "next" => sesi.TrySkipNextAsync().and_then(|op| op.join()),
-        "prev" => sesi.TrySkipPreviousAsync().and_then(|op| op.join()),
+        "toggle" => sesi.TryTogglePlayPauseAsync().and_then(|op| op.get()),
+        "next" => sesi.TrySkipNextAsync().and_then(|op| op.get()),
+        "prev" => sesi.TrySkipPreviousAsync().and_then(|op| op.get()),
         _ => return false,
     };
     hasil.unwrap_or(false)
