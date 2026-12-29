@@ -68,3 +68,11 @@ Lokal di Windows:
 ```powershell
 cargo build --release --manifest-path native/Cargo.toml
 ```
+
+
+## Font
+
+Font utama Poppins Regular/Medium/SemiBold dari Google Fonts, lisensi
+SIL Open Font License 1.1 (teks lengkap `fonts/OFL.txt`), di-embed ke
+exe dan dimuat dari memori saat runtime. Kalau gagal dimuat, fallback
+Segoe UI Variable Text/Display, Segoe UI, lalu Inter kalau terpasang.

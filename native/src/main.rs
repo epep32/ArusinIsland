@@ -6,6 +6,7 @@
 
 mod data;
 mod fitur;
+mod font_poppins;
 mod media;
 
 use data::{Data, Lirik};
@@ -30,7 +31,7 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER_TICK: usize = 1;
 const TIMER_LAMBAT: usize = 2;
 /// Build native ini; pengingat update membandingkan dengan rilis.
-const BUILD_NATIVE: u32 = 5;
+const BUILD_NATIVE: u32 = 6;
 
 const LEBAR_PANEL: i32 = 440;
 const TINGGI_NOTCH: i32 = 36;
@@ -190,7 +191,7 @@ fn segmen_notch(app: &App, m: &Media) -> Segmen {
     let (kamera, mikrofon) = privasi_aktif(app);
     Segmen {
         kiri,
-        teks: lebar_teks(&teks_notch(app, m), 14, true),
+        teks: lebar_teks(&teks_notch(app, m), 15, true),
         hud: hud_teks(app).map(|t| lebar_teks(&t, 12, true)).unwrap_or(0),
         pomo: if app.pomo_jalan {
             lebar_teks(&format!("{:02}:{:02}", app.pomo_sisa / 60, app.pomo_sisa % 60), 13, true)
@@ -447,26 +448,144 @@ fn lingkaran(hdc: HDC, cx: i32, cy: i32, r: i32, isi: Option<COLORREF>, garis_w:
     }
 }
 
-fn font(ukuran: i32, tebal: bool) -> HFONT {
-    // Cache per (ukuran, tebal): bikin font tiap teks tiap frame itu
+// ---------- tipografi ----------
+// Font utama Poppins (Regular/Medium/SemiBold) dibundel di exe,
+// lisensi OFL 1.1 (native/fonts/OFL.txt), dimuat dari memori.
+// Kalau gagal dimuat, fallback berurutan: Segoe UI Variable
+// Text/Display, Segoe UI, lalu Inter kalau terpasang di PC user.
+fn decode_base64(s: &str) -> Vec<u8> {
+    fn nilai(c: u8) -> Option<u32> {
+        match c {
+            b'A'..=b'Z' => Some((c - b'A') as u32),
+            b'a'..=b'z' => Some((c - b'a' + 26) as u32),
+            b'0'..=b'9' => Some((c - b'0' + 52) as u32),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let mut acc: u32 = 0;
+    let mut bits = 0;
+    for c in s.bytes() {
+        if c == b'=' {
+            break;
+        }
+        if let Some(v) = nilai(c) {
+            acc = (acc << 6) | v;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push((acc >> bits) as u8);
+            }
+        }
+    }
+    out
+}
+
+fn muat_poppins() -> bool {
+    use std::sync::OnceLock;
+    static HASIL: OnceLock<bool> = OnceLock::new();
+    *HASIL.get_or_init(|| unsafe {
+        let mut ok = true;
+        for b64 in [font_poppins::REGULAR, font_poppins::MEDIUM, font_poppins::SEMIBOLD] {
+            // Buffer font harus tetap hidup selama aplikasi jalan,
+            // jadi sengaja di-leak (total sekitar 459 KB).
+            let data: &'static [u8] = Box::leak(decode_base64(b64).into_boxed_slice());
+            let mut jumlah: u32 = 0;
+            let handle = AddFontMemResourceEx(
+                data.as_ptr() as *const core::ffi::c_void,
+                data.len() as u32,
+                None,
+                &mut jumlah,
+            );
+            if handle.is_invalid() || jumlah == 0 {
+                ok = false;
+            }
+        }
+        ok
+    })
+}
+
+unsafe extern "system" fn enum_font_cb(
+    _logfont: *const LOGFONTW,
+    _textmetric: *const TEXTMETRICW,
+    _tipe: u32,
+    lparam: LPARAM,
+) -> i32 {
+    *(lparam.0 as *mut bool) = true;
+    0 // berhenti, satu saja cukup
+}
+
+fn font_terpasang(nama: &str) -> bool {
+    unsafe {
+        let hdc = GetDC(None);
+        if hdc.is_invalid() {
+            return false;
+        }
+        let mut lf = LOGFONTW::default();
+        lf.lfCharSet = FONT_CHARSET(1); // DEFAULT_CHARSET
+        for (i, u) in nama.encode_utf16().take(31).enumerate() {
+            lf.lfFaceName[i] = u;
+        }
+        let mut ketemu = false;
+        EnumFontFamiliesExW(
+            hdc,
+            &lf,
+            Some(enum_font_cb),
+            LPARAM(&mut ketemu as *mut bool as isize),
+            0,
+        );
+        ReleaseDC(None, hdc);
+        ketemu
+    }
+}
+
+// Keluarga + bobot GDI buat bobot logis 400/500/600.
+fn keluarga_font(bobot: i32, display: bool) -> (String, i32) {
+    if muat_poppins() {
+        // Tiap bobot Poppins keluarga sendiri di name table-nya,
+        // jadi pakai nama persis biar tidak faux-bold.
+        return match bobot {
+            500 => ("Poppins Medium".to_string(), 400),
+            600.. => ("Poppins SemiBold".to_string(), 400),
+            _ => ("Poppins".to_string(), 400),
+        };
+    }
+    let kandidat: &[&str] = if display {
+        &["Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", "Inter"]
+    } else {
+        &["Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", "Inter"]
+    };
+    for nama in kandidat {
+        if font_terpasang(nama) {
+            return (nama.to_string(), bobot);
+        }
+    }
+    ("Segoe UI".to_string(), bobot)
+}
+
+fn font_bobot(ukuran: i32, bobot: i32) -> HFONT {
+    // Cache per (ukuran, bobot): bikin font tiap teks tiap frame itu
     // yang bikin animasi berat. Font cache hidup selama aplikasi jalan.
     use std::cell::RefCell;
     use std::collections::HashMap;
     thread_local! {
-        static CACHE: RefCell<HashMap<(i32, bool), isize>> = RefCell::new(HashMap::new());
+        static CACHE: RefCell<HashMap<(i32, i32), isize>> = RefCell::new(HashMap::new());
     }
     CACHE.with(|c| {
-        if let Some(v) = c.borrow().get(&(ukuran, tebal)) {
+        if let Some(v) = c.borrow().get(&(ukuran, bobot)) {
             return HFONT(*v as *mut core::ffi::c_void);
         }
-        let nama = wide("Segoe UI");
+        let (keluarga, bobot_gdi) = keluarga_font(bobot, ukuran >= 17);
+        let nama = wide(&keluarga);
         let f = unsafe {
             CreateFontW(
                 -ukuran,
                 0,
                 0,
                 0,
-                if tebal { 600 } else { 400 },
+                bobot_gdi,
                 0,
                 0,
                 0,
@@ -478,18 +597,22 @@ fn font(ukuran: i32, tebal: bool) -> HFONT {
                 PCWSTR(nama.as_ptr()),
             )
         };
-        c.borrow_mut().insert((ukuran, tebal), f.0 as isize);
+        c.borrow_mut().insert((ukuran, bobot), f.0 as isize);
         f
     })
 }
 
 fn lebar_teks(s: &str, ukuran: i32, tebal: bool) -> i32 {
+    lebar_bobot(s, ukuran, if tebal { 600 } else { 400 })
+}
+
+fn lebar_bobot(s: &str, ukuran: i32, bobot: i32) -> i32 {
     unsafe {
         let hdc = GetDC(None);
         if hdc.is_invalid() {
             return s.chars().count() as i32 * ukuran / 2;
         }
-        let lama = SelectObject(hdc, font(ukuran, tebal));
+        let lama = SelectObject(hdc, font_bobot(ukuran, bobot));
         let w = wide(s);
         let mut sz = SIZE::default();
         let ok = GetTextExtentPoint32W(hdc, &w, &mut sz).as_bool();
@@ -503,9 +626,13 @@ fn lebar_teks(s: &str, ukuran: i32, tebal: bool) -> i32 {
     }
 }
 
-fn teks(hdc: HDC, s: &str, mut r: RECT, ukuran: i32, tebal: bool, warna: COLORREF, format: DRAW_TEXT_FORMAT) {
+fn teks(hdc: HDC, s: &str, r: RECT, ukuran: i32, tebal: bool, warna: COLORREF, format: DRAW_TEXT_FORMAT) {
+    teks_bobot(hdc, s, r, ukuran, if tebal { 600 } else { 400 }, warna, format)
+}
+
+fn teks_bobot(hdc: HDC, s: &str, mut r: RECT, ukuran: i32, bobot: i32, warna: COLORREF, format: DRAW_TEXT_FORMAT) {
     unsafe {
-        let f = font(ukuran, tebal);
+        let f = font_bobot(ukuran, bobot);
         let lama = SelectObject(hdc, f);
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, warna);
@@ -763,7 +890,7 @@ fn gambar_notch(app: &mut App, hdc: HDC, w: i32, h: i32) {
         hdc,
         &teks_notch(app, &m),
         rect(x, 0, teks_tampil_w, h),
-        14,
+        15,
         true,
         PUTIH,
         DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
@@ -819,8 +946,8 @@ fn gambar_panel(app: &mut App, hdc: HDC) {
     // tengah, tanpa wadah pill, tanpa header jam besar. Jam kecil
     // di kiri, baterai + tombol kecil di kanan, konten di bawah.
     let (jam, tanggal, _) = jam_sekarang();
-    teks(hdc, &jam, rect(18, 10, 44, 16), 12, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-    teks(hdc, &tanggal, rect(18, 25, 90, 13), 9, false, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
+    teks(hdc, &jam, rect(18, 9, 52, 17), 13, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    teks(hdc, &tanggal, rect(18, 26, 96, 14), 11, false, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
     // baris ikon tab kecil tengah: 9 ikon 28px, aktif putih + titik
     let ikon_w = 28;
     let total_w = 9 * ikon_w;
@@ -941,8 +1068,8 @@ fn tab_musik(app: &mut App, hdc: HDC) {
             ikon(hdc, 0, 37, 61, ABU);
         }
     }
-    teks(hdc, &m.judul, rect(70, 42, 300, 18), 13, true, PUTIH, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    teks(hdc, &m.artis, rect(70, 59, 300, 14), 10, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    teks(hdc, &m.judul, rect(70, 41, 300, 20), 15, true, PUTIH, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    teks_bobot(hdc, &m.artis, rect(70, 61, 300, 16), 12, 500, ABU, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     // eq kecil kanan atas area musik
     if m.main {
         for i in 0..4 {
@@ -965,15 +1092,15 @@ fn tab_musik(app: &mut App, hdc: HDC) {
         (String::new(), String::new())
     };
     if aktif.is_empty() {
-        teks(hdc, "lirik belum ketemu", rect(20, 92, 400, 16), 11, false, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
+        teks(hdc, "lirik belum ketemu", rect(20, 92, 400, 18), 12, false, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
     } else {
-        teks(hdc, &aktif, rect(20, 84, 400, 20), 15, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        teks(hdc, &aktif, rect(20, 83, 400, 22), 17, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         let bawah = if app.data.settings.terjemah_lirik {
             app.terjemah_cache.get(&aktif).cloned().unwrap_or_else(|| berikut.clone())
         } else {
             berikut.clone()
         };
-        teks(hdc, &bawah, rect(20, 104, 400, 14), 10, false, ABU_REDUP, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        teks_bobot(hdc, &bawah, rect(20, 106, 400, 16), 12, 500, ABU, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
 
     // progres tipis 3px + waktu kecil
@@ -985,8 +1112,8 @@ fn tab_musik(app: &mut App, hdc: HDC) {
         }
     }
     app.hits.push((rect(16, 118, 408, 18), Aksi::Seek));
-    teks(hdc, &fmt_waktu(posisi), rect(20, 132, 50, 12), 9, false, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
-    teks(hdc, &fmt_waktu(m.durasi), rect(370, 132, 50, 12), 9, false, ABU_REDUP, DT_RIGHT | DT_SINGLELINE);
+    teks_bobot(hdc, &fmt_waktu(posisi), rect(20, 131, 50, 14), 11, 500, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
+    teks_bobot(hdc, &fmt_waktu(m.durasi), rect(370, 131, 50, 14), 11, 500, ABU_REDUP, DT_RIGHT | DT_SINGLELINE);
 
     // kontrol polos tengah: prev / pause-play / next, tanpa lingkaran
     let cy = 160;
@@ -1024,15 +1151,15 @@ fn tab_lirik(app: &mut App, hdc: HDC) {
         teks(hdc, "lirik belum ada, puter lagu dulu", rect(20, 130, 400, 18), 13, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
         return;
     }
-    teks(hdc, &m.judul, rect(70, 40, 300, 16), 11, true, ABU, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    teks_bobot(hdc, &m.judul, rect(70, 40, 300, 18), 13, 500, ABU, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     let aktif = baris.iter().rposition(|(t, _)| *t <= posisi).unwrap_or(0);
     let mulai = aktif.saturating_sub(3);
     for (n, i) in (mulai..baris.len().min(mulai + 7)).enumerate() {
         let y = 64 + n as i32 * 28;
         if i == aktif {
-            teks(hdc, &baris[i].1, rect(24, y, 392, 26), 17, true, PUTIH, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            teks(hdc, &baris[i].1, rect(24, y, 392, 26), 19, true, PUTIH, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         } else {
-            teks(hdc, &baris[i].1, rect(24, y, 392, 26), 12, true, ABU_REDUP, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            teks(hdc, &baris[i].1, rect(24, y, 392, 26), 13, false, ABU, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         }
     }
 }
@@ -1820,8 +1947,8 @@ fn baris_toggle(
     aktif: bool,
     indeks: usize,
 ) {
-    teks(hdc, judul, rect(x, y + 2, w - 60, 16), 13, true, SET_INK, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-    teks(hdc, desc, rect(x, y + 18, w - 60, 14), 10, false, SET_MUTED, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+    teks(hdc, judul, rect(x, y + 1, w - 60, 17), 14, true, SET_INK, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+    teks_bobot(hdc, desc, rect(x, y + 18, w - 60, 15), 12, 500, SET_MUTED, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
     saklar_setting(hdc, x + w - 38, y + 7, aktif);
     garis(hdc, x, y + 35, x + w, y + 35, SET_LINE, 1);
     app.setting_hits.push((rect(x, y, w, 36), Aksi::Setting(indeks)));
@@ -1835,8 +1962,8 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
     kotak_bulat(hdc, rect(22, 24, 30, 30), 9, Some(SET_INK), None);
     lingkaran(hdc, 33, 39, 3, Some(TEAL), None, 1);
     lingkaran(hdc, 43, 39, 3, Some(SET_CARD), None, 1);
-    teks(hdc, "Arusin Island", rect(62, 25, 140, 18), 15, true, SET_INK, DT_LEFT | DT_SINGLELINE);
-    teks(hdc, &format!("v0.1.0 · native {}", BUILD_NATIVE), rect(62, 43, 140, 14), 10, false, SET_MUTED, DT_LEFT | DT_SINGLELINE);
+    teks(hdc, "Arusin Island", rect(62, 24, 140, 20), 16, true, SET_INK, DT_LEFT | DT_SINGLELINE);
+    teks(hdc, &format!("v0.1.0 · native {}", BUILD_NATIVE), rect(62, 44, 140, 15), 11, false, SET_MUTED, DT_LEFT | DT_SINGLELINE);
 
     let kategori = [
         t(app, "Dynamic Island", "Dynamic Island"),
@@ -1885,7 +2012,7 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
     let s = app.data.settings.clone();
     match app.set_kat {
         0 => {
-            teks(hdc, "Dynamic Island", rect(x, 24, w, 26), 21, true, SET_INK, DT_LEFT | DT_SINGLELINE);
+            teks(hdc, "Dynamic Island", rect(x, 22, w, 30), 24, true, SET_INK, DT_LEFT | DT_SINGLELINE);
             // Dua kartu pilihan bentuk, kayak luna-land.
             for (i, flush) in [false, true].iter().enumerate() {
                 let cx = x + i as i32 * 320;
@@ -1908,8 +2035,8 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
                 teks(
                     hdc,
                     if *flush { "Flush Notch" } else { "Dynamic Pill" },
-                    rect(cx + 14, 124, 220, 17),
-                    13,
+                    rect(cx + 14, 123, 220, 18),
+                    14,
                     true,
                     SET_INK,
                     DT_LEFT | DT_SINGLELINE,
@@ -1921,8 +2048,8 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
                     } else {
                         t(app, "Kapsul melayang di tengah", "Floating capsule in the center")
                     },
-                    rect(cx + 14, 142, 240, 14),
-                    10,
+                    rect(cx + 14, 142, 240, 15),
+                    12,
                     false,
                     SET_MUTED,
                     DT_LEFT | DT_SINGLELINE,
@@ -1952,8 +2079,8 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
             }
             // Layar tampilan + durasi fokus.
             kotak_bulat(hdc, rect(x, 520, w, 96), 14, Some(SET_CARD), None);
-            teks(hdc, t(app, "Layar Tampilan", "Display"), rect(x + 16, 530, 260, 16), 13, true, SET_INK, DT_LEFT | DT_SINGLELINE);
-            teks(hdc, t(app, "Posisi multi-monitor · klik buat ganti", "Multi-monitor position · click to switch"), rect(x + 16, 547, 320, 13), 10, false, SET_MUTED, DT_LEFT | DT_SINGLELINE);
+            teks(hdc, t(app, "Layar Tampilan", "Display"), rect(x + 16, 530, 260, 16), 14, true, SET_INK, DT_LEFT | DT_SINGLELINE);
+            teks(hdc, t(app, "Posisi multi-monitor · klik buat ganti", "Multi-monitor position · click to switch"), rect(x + 16, 547, 320, 13), 12, false, SET_MUTED, DT_LEFT | DT_SINGLELINE);
             let jumlah_monitor = daftar_monitor().len();
             let label_monitor = if s.monitor == 0 {
                 t(app, "Utama", "Main").to_string()
@@ -1965,8 +2092,8 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
             teks(hdc, &format!("{label_monitor} / {jumlah_monitor}"), r_mon, 12, true, SET_INK, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
             app.setting_hits.push((r_mon, Aksi::Setting(14)));
             garis(hdc, x + 16, 566, x + w - 16, 566, SET_LINE, 1);
-            teks(hdc, t(app, "Durasi Fokus", "Focus Duration"), rect(x + 16, 574, 220, 16), 13, true, SET_INK, DT_LEFT | DT_SINGLELINE);
-            teks(hdc, t(app, "Timer Pomodoro di Dynamic Island", "Pomodoro timer in the Dynamic Island"), rect(x + 16, 591, 280, 13), 10, false, SET_MUTED, DT_LEFT | DT_SINGLELINE);
+            teks(hdc, t(app, "Durasi Fokus", "Focus Duration"), rect(x + 16, 574, 220, 16), 14, true, SET_INK, DT_LEFT | DT_SINGLELINE);
+            teks(hdc, t(app, "Timer Pomodoro di Dynamic Island", "Pomodoro timer in the Dynamic Island"), rect(x + 16, 591, 280, 13), 12, false, SET_MUTED, DT_LEFT | DT_SINGLELINE);
             kotak_bulat(hdc, rect(x + w - 216, 572, 200, 32), 10, Some(rgb(226, 224, 216)), None);
             for (i, menit) in [15u32, 25, 45, 50].iter().enumerate() {
                 let r = rect(x + w - 212 + i as i32 * 49, 576, 46, 24);
@@ -1978,7 +2105,7 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
             }
         }
         1 => {
-            teks(hdc, t(app, "Transfer HP", "Phone Transfer"), rect(x, 24, w, 26), 21, true, SET_INK, DT_LEFT | DT_SINGLELINE);
+            teks(hdc, t(app, "Transfer HP", "Phone Transfer"), rect(x, 22, w, 30), 24, true, SET_INK, DT_LEFT | DT_SINGLELINE);
             kotak_bulat(hdc, rect(x, 64, w, 150), 14, Some(SET_CARD), None);
             baris_toggle(app, hdc, x + 16, 72, w - 32, t(app, "Terima File dari HP (Wi-Fi)", "Receive Files from Phone (Wi-Fi)"), t(app, "Server lokal kecil, cuma jalan saat toggle ini nyala", "Small local server, only runs while this is on"), s.transfer_hp, 11);
             let info = if s.transfer_hp {
@@ -1997,7 +2124,7 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
             teks(hdc, t(app, "Tab Files di Island menampilkan file yang sudah masuk, klik buat membuka.", "The Files tab in Island lists received files, click to open."), rect(x, 234, w, 36), 12, false, SET_MUTED, DT_LEFT | DT_WORDBREAK);
         }
         2 => {
-            teks(hdc, "AI Agent", rect(x, 24, w, 26), 21, true, SET_INK, DT_LEFT | DT_SINGLELINE);
+            teks(hdc, "AI Agent", rect(x, 22, w, 30), 24, true, SET_INK, DT_LEFT | DT_SINGLELINE);
             kotak_bulat(hdc, rect(x, 64, w, 150), 14, Some(SET_CARD), None);
             baris_toggle(app, hdc, x + 16, 72, w - 32, t(app, "MCP Bridge (Lokal)", "MCP Bridge (Local)"), t(app, "Status musik, fokus, todo & minum buat agen AI di PC ini", "Music, focus, todo & water status for AI agents on this PC"), s.mcp_bridge, 12);
             baris_toggle(app, hdc, x + 16, 108, w - 32, t(app, "Privacy Dots", "Privacy Dots"), t(app, "Titik hijau/oranye saat kamera atau mikrofon dipakai", "Green/orange dot while camera or microphone is in use"), s.tampil_privasi, 8);
@@ -2009,7 +2136,7 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
             teks(hdc, &info, rect(x, 234, w, 18), 12, false, SET_MUTED, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
         3 => {
-            teks(hdc, t(app, "Pembaruan", "Updates"), rect(x, 24, w, 26), 21, true, SET_INK, DT_LEFT | DT_SINGLELINE);
+            teks(hdc, t(app, "Pembaruan", "Updates"), rect(x, 22, w, 30), 24, true, SET_INK, DT_LEFT | DT_SINGLELINE);
             kotak_bulat(hdc, rect(x, 64, w, 110), 14, Some(SET_CARD), None);
             baris_toggle(app, hdc, x + 16, 72, w - 32, t(app, "Cek Update Otomatis", "Check for Updates"), t(app, "Periksa rilis native terbaru tiap 6 jam", "Check the latest native release every 6 hours"), s.cek_update, 10);
             teks(hdc, &format!("Arusin Island Native v0.1.0 · build {BUILD_NATIVE}"), rect(x + 16, 122, w - 32, 16), 12, false, SET_MUTED, DT_LEFT | DT_SINGLELINE);
@@ -2024,7 +2151,7 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
             app.setting_hits.push((r, Aksi::BukaUpdate));
         }
         _ => {
-            teks(hdc, t(app, "Panduan", "Guide"), rect(x, 24, w, 26), 21, true, SET_INK, DT_LEFT | DT_SINGLELINE);
+            teks(hdc, t(app, "Panduan", "Guide"), rect(x, 22, w, 30), 24, true, SET_INK, DT_LEFT | DT_SINGLELINE);
             let langkah = [
                 t(app, "Arahkan kursor ke pill di tengah atas buat membuka panel.", "Hover the pill at the top center to open the panel."),
                 t(app, "Klik pill buat mengunci panel, klik ikon buat ganti tab.", "Click the pill to pin the panel, click icons to switch tabs."),
@@ -2039,8 +2166,8 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
             kotak_bulat(hdc, rect(x, 232, w, 150), 14, Some(SET_CARD), None);
             baris_toggle(app, hdc, x + 16, 240, w - 32, t(app, "Hover Buat Buka", "Hover to Open"), t(app, "Panel membuka saat kursor menyentuh pill", "Panel opens when the cursor touches the pill"), s.hover_buka, 0);
             baris_toggle(app, hdc, x + 16, 276, w - 32, t(app, "Tampilkan Baterai", "Show Battery"), t(app, "Ring persen baterai, petir saat dicas", "Battery percent ring, bolt while charging"), s.tampil_baterai, 2);
-            teks(hdc, t(app, "Target Minum Harian", "Daily Water Target"), rect(x + 16, 322, 300, 16), 13, true, SET_INK, DT_LEFT | DT_SINGLELINE);
-            teks(hdc, &format!("{} ml · {}", s.target_minum, t(app, "klik buat ganti", "click to change")), rect(x + 16, 340, 300, 14), 10, false, SET_MUTED, DT_LEFT | DT_SINGLELINE);
+            teks(hdc, t(app, "Target Minum Harian", "Daily Water Target"), rect(x + 16, 322, 300, 16), 14, true, SET_INK, DT_LEFT | DT_SINGLELINE);
+            teks(hdc, &format!("{} ml · {}", s.target_minum, t(app, "klik buat ganti", "click to change")), rect(x + 16, 340, 300, 14), 12, false, SET_MUTED, DT_LEFT | DT_SINGLELINE);
             let r = rect(x + w - 128, 320, 112, 32);
             kotak_bulat(hdc, r, 10, Some(SET_CARD), Some(SET_LINE));
             teks(hdc, &format!("{} ml", s.target_minum), r, 12, true, SET_INK, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
@@ -2579,6 +2706,8 @@ fn main() {
         // Tanpa ini Windows men-stretch bitmap notch di scaling
         // 125%/150% dan font-nya blur.
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        // Poppins dibundel; kalau gagal, keluarga_font fallback sendiri.
+        let _ = muat_poppins();
         let instance = GetModuleHandleW(None).unwrap_or_default();
         let kelas = wide("ArusinIslandNative");
         let judul = wide("Arusin Island");
