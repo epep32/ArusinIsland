@@ -13,6 +13,8 @@ pub struct Media {
     pub main: bool,
     pub ada: bool,
     pub diperbarui: Option<Instant>,
+    /// Cover album asli 68x68 BGRA (18 KB), dibaca sekali saat lagu ganti.
+    pub cover: Option<Arc<Vec<u8>>>,
 }
 
 impl Media {
@@ -87,7 +89,76 @@ fn baca() -> Option<Media> {
         main,
         ada: true,
         diperbarui: Some(Instant::now()),
+        cover: None,
     })
+}
+
+
+/// Cover album asli dari thumbnail SMTC, didecode WIC bawaan Windows
+/// jadi 68x68 BGRA. Tanpa crate gambar, RAM kecil.
+fn baca_cover() -> Option<Arc<Vec<u8>>> {
+    use windows::Storage::Streams::{Buffer, InputStreamOptions};
+    use windows::Win32::Graphics::Imaging::{
+        CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, IWICImagingFactory,
+        WICBitmapInterpolationModeFant, WICDecodeMetadataCacheOnDemand,
+    };
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+    let sesi = sesi()?;
+    let props = sesi.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
+    let stream = props.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;
+    let ukuran = stream.Size().ok()?;
+    if ukuran == 0 || ukuran > 600_000 {
+        return None;
+    }
+    let buffer = Buffer::Create(ukuran as u32).ok()?;
+    let terisi = stream
+        .ReadAsync(&buffer, ukuran as u32, InputStreamOptions::None)
+        .ok()?
+        .get()
+        .ok()?;
+    let panjang = terisi.Length().ok()? as usize;
+    if panjang == 0 {
+        return None;
+    }
+    // Salin byte dari buffer WinRT lewat IBufferByteAccess.
+    let byte_akses: windows::Win32::System::WinRT::IBufferByteAccess =
+        windows::core::Interface::cast(&terisi).ok()?;
+    let bytes = unsafe {
+        let ptr = byte_akses.Buffer().ok()?;
+        std::slice::from_raw_parts(ptr, panjang).to_vec()
+    };
+    unsafe {
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_ALL).ok()?;
+        let wic_stream = factory.CreateStream().ok()?;
+        wic_stream.InitializeFromMemory(&bytes).ok()?;
+        let decoder = factory
+            .CreateDecoderFromStream(
+                &wic_stream,
+                std::ptr::null(),
+                WICDecodeMetadataCacheOnDemand,
+            )
+            .ok()?;
+        let frame = decoder.GetFrame(0).ok()?;
+        let scaler = factory.CreateBitmapScaler().ok()?;
+        scaler
+            .Initialize(&frame, 68, 68, WICBitmapInterpolationModeFant)
+            .ok()?;
+        let converter = factory.CreateFormatConverter().ok()?;
+        converter
+            .Initialize(
+                &scaler,
+                &GUID_WICPixelFormat32bppBGRA,
+                windows::Win32::Graphics::Imaging::WICBitmapDitherTypeNone,
+                None,
+                0.0,
+                windows::Win32::Graphics::Imaging::WICBitmapPaletteTypeCustom,
+            )
+            .ok()?;
+        let mut piksel = vec![0u8; 68 * 68 * 4];
+        converter.CopyPixels(std::ptr::null(), 68 * 4, &mut piksel).ok()?;
+        Some(Arc::new(piksel))
+    }
 }
 
 /// Thread poll media 1 detik. `on_ganti_lagu` dipanggil saat kunci lagu berubah.
@@ -99,14 +170,28 @@ pub fn mulai_poll(
         let mut kunci_terakhir = String::new();
         loop {
             match baca() {
-                Some(m) => {
+                Some(mut m) => {
                     let kunci = m.kunci();
-                    if kunci != kunci_terakhir && !m.judul.is_empty() {
+                    let ganti = kunci != kunci_terakhir && !m.judul.is_empty();
+                    if ganti {
                         kunci_terakhir = kunci;
                         on_ganti_lagu(&m);
                     }
                     if let Ok(mut slot) = media.lock() {
+                        if !ganti {
+                            m.cover = slot.cover.clone();
+                        }
                         *slot = m;
+                    }
+                    if ganti {
+                        // Cover dibaca sesudah slot terisi, biar poll
+                        // berikutnya tidak menimpa dengan None.
+                        let cover = baca_cover();
+                        if let Ok(mut slot) = media.lock() {
+                            if slot.kunci() == kunci_terakhir {
+                                slot.cover = cover;
+                            }
+                        }
                     }
                 }
                 None => {

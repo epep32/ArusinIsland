@@ -10,6 +10,14 @@ pub struct Settings {
     pub sembunyi_fullscreen: bool,
     pub pomo_menit: u32,
     pub target_minum: u32,
+    pub terjemah_lirik: bool,
+    pub tampil_privasi: bool,
+    pub hud_volume: bool,
+    pub cek_update: bool,
+    pub transfer_hp: bool,
+    pub mcp_bridge: bool,
+    pub mascot: bool,
+    pub monitor: usize,
 }
 
 impl Default for Settings {
@@ -21,6 +29,15 @@ impl Default for Settings {
             sembunyi_fullscreen: true,
             pomo_menit: 25,
             target_minum: 2000,
+            // Server default mati biar RAM tetap kecil.
+            terjemah_lirik: false,
+            tampil_privasi: true,
+            hud_volume: true,
+            cek_update: true,
+            transfer_hp: false,
+            mcp_bridge: false,
+            mascot: false,
+            monitor: 0,
         }
     }
 }
@@ -80,6 +97,14 @@ pub fn muat() -> Data {
             "sembunyi_fullscreen" => data.settings.sembunyi_fullscreen = nilai == "1",
             "pomo_menit" => data.settings.pomo_menit = nilai.parse().unwrap_or(25),
             "target_minum" => data.settings.target_minum = nilai.parse().unwrap_or(2000),
+            "terjemah_lirik" => data.settings.terjemah_lirik = nilai == "1",
+            "tampil_privasi" => data.settings.tampil_privasi = nilai == "1",
+            "hud_volume" => data.settings.hud_volume = nilai == "1",
+            "cek_update" => data.settings.cek_update = nilai == "1",
+            "transfer_hp" => data.settings.transfer_hp = nilai == "1",
+            "mcp_bridge" => data.settings.mcp_bridge = nilai == "1",
+            "mascot" => data.settings.mascot = nilai == "1",
+            "monitor" => data.settings.monitor = nilai.parse().unwrap_or(0),
             "minum_ml" => data.minum_ml = nilai.parse().unwrap_or(0),
             "minum_tanggal" => data.minum_tanggal = nilai.to_string(),
             "catatan" => data.catatan = unescape(nilai),
@@ -104,6 +129,14 @@ pub fn simpan(data: &Data) {
     isi += &format!("sembunyi_fullscreen={}\n", s.sembunyi_fullscreen as u8);
     isi += &format!("pomo_menit={}\n", s.pomo_menit);
     isi += &format!("target_minum={}\n", s.target_minum);
+    isi += &format!("terjemah_lirik={}\n", s.terjemah_lirik as u8);
+    isi += &format!("tampil_privasi={}\n", s.tampil_privasi as u8);
+    isi += &format!("hud_volume={}\n", s.hud_volume as u8);
+    isi += &format!("cek_update={}\n", s.cek_update as u8);
+    isi += &format!("transfer_hp={}\n", s.transfer_hp as u8);
+    isi += &format!("mcp_bridge={}\n", s.mcp_bridge as u8);
+    isi += &format!("mascot={}\n", s.mascot as u8);
+    isi += &format!("monitor={}\n", s.monitor);
     isi += &format!("minum_ml={}\n", data.minum_ml);
     isi += &format!("minum_tanggal={}\n", data.minum_tanggal);
     isi += &format!("catatan={}\n", escape(&data.catatan));
@@ -319,4 +352,40 @@ pub fn ambil_lirik(judul: &str, artis: &str, album: &str, durasi: f64) -> Vec<(f
         Some(lrc) => parse_lrc(&lrc),
         None => Vec::new(),
     }
+}
+
+// ---------- Terjemahan lirik + pengingat update ----------
+
+/// Terjemahan baris lirik lewat MyMemory gratis tanpa key (en -> id),
+/// sama seperti versi WebView. Kosong kalau gagal/sama dengan aslinya.
+pub fn terjemah(teks: &str) -> String {
+    let potong: String = teks.chars().take(450).collect();
+    let url = format!(
+        "https://api.mymemory.translated.net/get?q={}&langpair=en%7Cid",
+        url_encode(&potong)
+    );
+    let Some(json) = ambil_url(&url) else {
+        return String::new();
+    };
+    let hasil = json_string(&json, "translatedText").unwrap_or_default();
+    if hasil.eq_ignore_ascii_case(teks) {
+        String::new()
+    } else {
+        hasil
+    }
+}
+
+/// Build native terbaru di GitHub Releases, None kalau offline.
+pub fn build_native_terbaru() -> Option<u32> {
+    let json = ambil_url(
+        "https://api.github.com/repos/epep32/ArusinIsland/releases?per_page=10",
+    )?;
+    let mut terbaik: Option<u32> = None;
+    for bagian in json.split("native-v0.1.0-").skip(1) {
+        let angka: String = bagian.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if let Ok(n) = angka.parse::<u32>() {
+            terbaik = Some(terbaik.map_or(n, |t: u32| t.max(n)));
+        }
+    }
+    terbaik
 }

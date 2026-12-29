@@ -5,6 +5,7 @@
 #![windows_subsystem = "windows"]
 
 mod data;
+mod fitur;
 mod media;
 
 use data::{Data, Lirik};
@@ -28,6 +29,8 @@ const WM_TRAY: u32 = WM_APP + 1;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER_TICK: usize = 1;
 const TIMER_LAMBAT: usize = 2;
+/// Build native ini; pengingat update membandingkan dengan rilis.
+const BUILD_NATIVE: u32 = 3;
 
 const LEBAR_PANEL: i32 = 380;
 const TINGGI_PANEL: i32 = 230;
@@ -71,6 +74,7 @@ enum Aksi {
     Sembunyi,
     NotifBersihkan,
     ShelfBuka(usize),
+    BukaUpdate,
 }
 
 struct App {
@@ -105,41 +109,95 @@ struct App {
     fullscreen_sembunyi: bool,
     tick: u64,
     autostart: bool,
+    status_fitur: fitur::StatusBersama,
+    terjemah_cache: std::collections::HashMap<String, String>,
+    terjemah_pending: String,
+    terjemah_hasil: Arc<Mutex<Option<(String, String)>>>,
+    update_slot: Arc<Mutex<Option<u32>>>,
+    update_build: Option<u32>,
+    transfer_alamat: Option<String>,
+    mcp_alamat: Option<String>,
+    monitor_rect: RECT,
 }
 
 // Lebar segmen pill kecil, dipakai bareng buat target lebar dan
 // gambar biar isinya selalu di tengah kayak versi WebView/luna:
-// [titik/eq] [lirik/jam] [sisa fokus] [baterai], gap 10, padding 20.
-fn segmen_notch(app: &App, m: &Media) -> (i32, i32, i32, i32) {
-    let kiri = if m.ada && m.main { 21 } else { 8 };
-    let teks_w = lebar_teks(&teks_notch(app, m), 14, true);
-    let pomo_w = if app.pomo_jalan {
-        lebar_teks(&format!("{:02}:{:02}", app.pomo_sisa / 60, app.pomo_sisa % 60), 13, true)
+// [mascot/titik/eq] [lirik/jam] [hud] [sisa fokus] [privasi] [baterai]
+struct Segmen {
+    kiri: i32,
+    teks: i32,
+    hud: i32,
+    pomo: i32,
+    privasi: i32,
+    baterai: i32,
+}
+
+fn hud_teks(app: &App) -> Option<String> {
+    if !app.data.settings.hud_volume {
+        return None;
+    }
+    let s = app.status_fitur.lock().ok()?;
+    match &s.hud {
+        Some((teks, sampai)) if *sampai > Instant::now() => Some(teks.clone()),
+        _ => None,
+    }
+}
+
+fn privasi_aktif(app: &App) -> (bool, bool) {
+    if !app.data.settings.tampil_privasi {
+        return (false, false);
+    }
+    app.status_fitur
+        .lock()
+        .map(|s| (s.kamera, s.mikrofon))
+        .unwrap_or((false, false))
+}
+
+fn segmen_notch(app: &App, m: &Media) -> Segmen {
+    let kiri = if app.data.settings.mascot {
+        19 + if m.ada && m.main { 31 } else { 0 }
+    } else if m.ada && m.main {
+        21
     } else {
-        0
+        8
     };
-    let baterai_w = if app.data.settings.tampil_baterai {
-        match app.baterai {
-            Some((persen, _)) => 20 + 4 + lebar_teks(&format!("{persen}%"), 11, true),
-            None => 0,
-        }
-    } else {
-        0
-    };
-    (kiri, teks_w, pomo_w, baterai_w)
+    let (kamera, mikrofon) = privasi_aktif(app);
+    Segmen {
+        kiri,
+        teks: lebar_teks(&teks_notch(app, m), 14, true),
+        hud: hud_teks(app).map(|t| lebar_teks(&t, 12, true)).unwrap_or(0),
+        pomo: if app.pomo_jalan {
+            lebar_teks(&format!("{:02}:{:02}", app.pomo_sisa / 60, app.pomo_sisa % 60), 13, true)
+        } else {
+            0
+        },
+        privasi: (kamera as i32 + mikrofon as i32) * 11 - if kamera && mikrofon { 4 } else { 0 },
+        baterai: if app.data.settings.tampil_baterai {
+            match app.baterai {
+                Some((persen, _)) => 20 + 4 + lebar_teks(&format!("{persen}%"), 11, true),
+                None => 0,
+            }
+        } else {
+            0
+        },
+    }
 }
 
 fn lebar_notch_target(app: &App) -> i32 {
     let m = app.media.lock().map(|m| m.clone()).unwrap_or_default();
-    let (kiri, teks_w, pomo_w, baterai_w) = segmen_notch(app, &m);
-    let mut lebar = 40 + kiri + 10 + teks_w;
-    if pomo_w > 0 {
-        lebar += 10 + pomo_w;
+    let seg = segmen_notch(app, &m);
+    let mut lebar = 40 + seg.kiri + 10 + seg.teks;
+    for tambahan in [seg.hud, seg.pomo, seg.privasi, seg.baterai] {
+        if tambahan > 0 {
+            lebar += 10 + tambahan;
+        }
     }
-    if baterai_w > 0 {
-        lebar += 10 + baterai_w;
-    }
-    let layar = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let layar = app.monitor_rect.right - app.monitor_rect.left;
+    let layar = if layar > 0 {
+        layar
+    } else {
+        unsafe { GetSystemMetrics(SM_CXSCREEN) }
+    };
     let maks = ((layar as f32 / app.skala.max(0.5)) as i32 - 40).clamp(320, 640);
     lebar.clamp(190, maks)
 }
@@ -192,20 +250,61 @@ fn ukuran_sekarang(app: &App) -> (i32, i32) {
     )
 }
 
+
+// ---------- multi-monitor ----------
+
+unsafe extern "system" fn kumpul_monitor(
+    _hmon: HMONITOR,
+    _hdc: HDC,
+    rect_monitor: *mut RECT,
+    data: LPARAM,
+) -> windows::Win32::Foundation::BOOL {
+    let daftar = &mut *(data.0 as *mut Vec<RECT>);
+    daftar.push(*rect_monitor);
+    windows::Win32::Foundation::BOOL(1)
+}
+
+fn daftar_monitor() -> Vec<RECT> {
+    let mut daftar: Vec<RECT> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(kumpul_monitor),
+            LPARAM(&mut daftar as *mut Vec<RECT> as isize),
+        );
+    }
+    if daftar.is_empty() {
+        let w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+        let h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+        daftar.push(rect(0, 0, w, h));
+    }
+    daftar
+}
+
+fn monitor_terpilih(app: &App) -> RECT {
+    let daftar = daftar_monitor();
+    daftar
+        .get(app.data.settings.monitor)
+        .copied()
+        .unwrap_or(daftar[0])
+}
+
 fn pasang_posisi(app: &mut App, paksa: bool) {
     let (w, h) = ukuran_sekarang(app);
     if !paksa && app.ukuran_terpasang == (w, h) {
         return;
     }
     app.ukuran_terpasang = (w, h);
-    let layar = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-    let x = (layar - w) / 2;
+    app.monitor_rect = monitor_terpilih(app);
+    let x = app.monitor_rect.left + (app.monitor_rect.right - app.monitor_rect.left - w) / 2;
+    let y = app.monitor_rect.top;
     unsafe {
         let _ = SetWindowPos(
             app.hwnd,
             HWND_TOPMOST,
             x,
-            0,
+            y,
             w,
             h,
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
@@ -564,29 +663,45 @@ fn gambar_notch(app: &mut App, hdc: HDC, w: i32, h: i32) {
     // Pill kecil gaya luna/WebView: isi di tengah, gap 10.
     let m = app.media.lock().map(|m| m.clone()).unwrap_or_default();
     let cy = h / 2;
-    let (kiri_w, teks_w, pomo_w, baterai_w) = segmen_notch(app, &m);
-    let mut total = kiri_w + 10 + teks_w;
-    if pomo_w > 0 {
-        total += 10 + pomo_w;
+    let seg = segmen_notch(app, &m);
+    let mut total = seg.kiri + 10 + seg.teks;
+    for tambahan in [seg.hud, seg.pomo, seg.privasi, seg.baterai] {
+        if tambahan > 0 {
+            total += 10 + tambahan;
+        }
     }
-    if baterai_w > 0 {
-        total += 10 + baterai_w;
-    }
-    // Kalau lirik kepanjangan buat layar, teksnya yang dipotong.
-    let teks_tampil_w = teks_w.min((w - 40 - (total - teks_w)).max(40));
-    total = total - teks_w + teks_tampil_w;
+    let teks_tampil_w = seg.teks.min((w - 40 - (total - seg.teks)).max(40));
+    total = total - seg.teks + teks_tampil_w;
     let mut x = (w - total) / 2;
-    if m.ada && m.main {
-        // eq 4 bar teal, tumbuh dari bawah
+    if app.data.settings.mascot {
+        // Mata mascot: dua oval putih berkedip, lonjak saat lagu main.
+        let kedip = app.tick % 84 >= 80;
+        let lonjak = if m.ada && m.main && (app.tick / 4) % 2 == 0 { -2 } else { 0 };
+        let tinggi = if kedip { 2 } else { 11 };
+        kotak_bulat(hdc, rect(x, cy + lonjak - tinggi / 2, 7, tinggi), 3, Some(PUTIH), None);
+        kotak_bulat(hdc, rect(x + 12, cy + lonjak - tinggi / 2, 7, tinggi), 3, Some(PUTIH), None);
+        x += 19;
+        if m.ada && m.main {
+            x += 10;
+            for i in 0..4 {
+                let fase = ((app.tick / 3 + i as u64 * 2) % 5) as i32;
+                let tinggi = 4 + fase * 3;
+                kotak_bulat(hdc, rect(x + i * 6, cy + 7 - tinggi, 3, tinggi), 2, Some(TEAL), None);
+            }
+            x += 21;
+        }
+    } else if m.ada && m.main {
         for i in 0..4 {
             let fase = ((app.tick / 3 + i as u64 * 2) % 5) as i32;
             let tinggi = 4 + fase * 3;
             kotak_bulat(hdc, rect(x + i * 6, cy + 7 - tinggi, 3, tinggi), 2, Some(TEAL), None);
         }
+        x += 21;
     } else {
         lingkaran(hdc, x + 4, cy, 4, Some(TEAL), None, 1);
+        x += 8;
     }
-    x += kiri_w + 10;
+    x += 10;
     teks(
         hdc,
         &teks_notch(app, &m),
@@ -597,20 +712,40 @@ fn gambar_notch(app: &mut App, hdc: HDC, w: i32, h: i32) {
         DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
     );
     x += teks_tampil_w;
-    if pomo_w > 0 {
+    if seg.hud > 0 {
+        if let Some(hud) = hud_teks(app) {
+            x += 10;
+            teks(hdc, &hud, rect(x, 0, seg.hud, h), 12, true, TEAL, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+            x += seg.hud;
+        }
+    }
+    if seg.pomo > 0 {
         x += 10;
         teks(
             hdc,
             &format!("{:02}:{:02}", app.pomo_sisa / 60, app.pomo_sisa % 60),
-            rect(x, 0, pomo_w, h),
+            rect(x, 0, seg.pomo, h),
             13,
             true,
             TEAL,
             DT_LEFT | DT_SINGLELINE | DT_VCENTER,
         );
-        x += pomo_w;
+        x += seg.pomo;
     }
-    if baterai_w > 0 {
+    if seg.privasi > 0 {
+        let (kamera, mikrofon) = privasi_aktif(app);
+        x += 10;
+        if kamera {
+            lingkaran(hdc, x + 4, cy, 4, Some(rgb(48, 209, 88)), None, 1);
+            x += 11;
+        }
+        if mikrofon {
+            lingkaran(hdc, x + 4, cy, 4, Some(rgb(255, 159, 10)), None, 1);
+            x += 11;
+        }
+        x -= 4;
+    }
+    if seg.baterai > 0 {
         if let Some((persen, cas)) = app.baterai {
             gambar_baterai(hdc, x + 20, cy, persen, cas);
         }
@@ -690,6 +825,48 @@ fn media_klon(app: &App) -> Media {
     app.media.lock().map(|m| m.clone()).unwrap_or_default()
 }
 
+
+// Gambar cover 68x68 BGRA ke kotak 34x34 sudut membulat.
+fn gambar_cover(hdc: HDC, piksel: &[u8], x: i32, y: i32) {
+    if piksel.len() < 68 * 68 * 4 {
+        return;
+    }
+    unsafe {
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: 68,
+                biHeight: -68, // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: 0, // BI_RGB
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let region = CreateRoundRectRgn(x, y, x + 34, y + 34, 20, 20);
+        SelectClipRgn(hdc, region);
+        SetStretchBltMode(hdc, HALFTONE);
+        let _ = StretchDIBits(
+            hdc,
+            x,
+            y,
+            34,
+            34,
+            0,
+            0,
+            68,
+            68,
+            Some(piksel.as_ptr() as *const core::ffi::c_void),
+            &info,
+            DIB_RGB_COLORS,
+            SRCCOPY,
+        );
+        SelectClipRgn(hdc, None);
+        let _ = DeleteObject(region);
+    }
+}
+
 fn tab_musik(app: &mut App, hdc: HDC) {
     // Sama dengan WebView: cover 34 + judul/artis, lirik tengah,
     // progres tipis, kontrol ikon tengah tanpa label.
@@ -698,8 +875,13 @@ fn tab_musik(app: &mut App, hdc: HDC) {
         teks(hdc, "ga ada lagu yang lagi diputer", rect(16, 120, 348, 20), 13, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
         return;
     }
-    kotak_bulat(hdc, rect(16, 72, 34, 34), 10, Some(COVER_BG), None);
-    ikon(hdc, 0, 33, 89, ABU);
+    match &m.cover {
+        Some(piksel) => gambar_cover(hdc, piksel, 16, 72),
+        None => {
+            kotak_bulat(hdc, rect(16, 72, 34, 34), 10, Some(COVER_BG), None);
+            ikon(hdc, 0, 33, 89, ABU);
+        }
+    }
     teks(hdc, &m.judul, rect(60, 72, 304, 20), 14, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     teks(hdc, &m.artis, rect(60, 90, 304, 16), 12, false, ABU, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
 
@@ -718,8 +900,15 @@ fn tab_musik(app: &mut App, hdc: HDC) {
     if aktif.is_empty() {
         teks(hdc, "lirik belum ketemu", rect(16, 122, 348, 18), 12, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
     } else {
-        teks(hdc, &aktif, rect(20, 110, 340, 38), 16, true, PUTIH, DT_CENTER | DT_WORDBREAK | DT_VCENTER | DT_END_ELLIPSIS);
-        teks(hdc, &berikut, rect(20, 150, 340, 16), 11, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        teks(hdc, &aktif, rect(20, 108, 340, 34), 16, true, PUTIH, DT_CENTER | DT_WORDBREAK | DT_VCENTER | DT_END_ELLIPSIS);
+        teks(hdc, &berikut, rect(20, 143, 340, 15), 11, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        if app.data.settings.terjemah_lirik {
+            if let Some(hasil) = app.terjemah_cache.get(&aktif) {
+                if !hasil.is_empty() {
+                    teks(hdc, hasil, rect(20, 158, 340, 14), 11, false, TEAL, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                }
+            }
+        }
     }
 
     // progres 3px
@@ -927,11 +1116,21 @@ fn berkas_shelf() -> Vec<std::path::PathBuf> {
 
 fn tab_shelf(app: &mut App, hdc: HDC) {
     kotak_putus(hdc, rect(14, 72, 352, 34), 10, ABU_GELAP);
-    teks(hdc, "file di Downloads/ArusinIsland tampil di sini", rect(14, 72, 352, 34), 12, false, ABU_TAB, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+    let info_shelf = if app.data.settings.transfer_hp {
+        match &app.transfer_alamat {
+            Some(alamat) => format!("buka {alamat} di hp buat kirim file"),
+            None => "transfer hp gagal jalan, port dipakai aplikasi lain".to_string(),
+        }
+    } else {
+        "file di Downloads/ArusinIsland tampil di sini".to_string()
+    };
+    teks(hdc, &info_shelf, rect(14, 72, 352, 34), 12, false, ABU_TAB, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     let berkas = berkas_shelf();
     if berkas.is_empty() {
         teks(hdc, "shelf kosong", rect(16, 140, 348, 18), 13, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
-        teks(hdc, "transfer hp belum masuk versi native", rect(16, 162, 348, 15), 11, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
+        if !app.data.settings.transfer_hp {
+            teks(hdc, "nyalakan transfer hp di setting > shelf", rect(16, 162, 348, 15), 11, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
+        }
         return;
     }
     for (i, jalur) in berkas.iter().enumerate() {
@@ -965,12 +1164,31 @@ fn tab_catatan(app: &mut App, hdc: HDC) {
 }
 
 fn tab_notif(app: &mut App, hdc: HDC) {
-    if app.notif.is_empty() {
+    let mut y_mulai = 72;
+    if let Some(build) = app.update_build {
+        if build > BUILD_NATIVE {
+            let r = rect(14, 72, 352, 30);
+            kotak_bulat(hdc, r, 12, Some(KARTU), Some(ABU_GELAP));
+            teks(
+                hdc,
+                &format!("update native build {build} tersedia"),
+                rect(26, 72, 260, 30),
+                13,
+                true,
+                PUTIH,
+                DT_LEFT | DT_SINGLELINE | DT_VCENTER,
+            );
+            teks(hdc, "unduh", rect(300, 72, 54, 30), 12, true, TEAL, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+            app.hits.push((r, Aksi::BukaUpdate));
+            y_mulai = 108;
+        }
+    }
+    if app.notif.is_empty() && y_mulai == 72 {
         teks(hdc, "belum ada notifikasi", rect(16, 130, 348, 18), 13, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
         return;
     }
     for (i, n) in app.notif.iter().rev().take(4).enumerate() {
-        let y = 72 + i as i32 * 32;
+        let y = y_mulai + i as i32 * 32;
         kotak_bulat(hdc, rect(14, y, 352, 26), 12, Some(KARTU), None);
         lingkaran(hdc, 30, y + 13, 4, Some(TEAL), None, 1);
         teks(hdc, &potong(n, 44), rect(44, y, 312, 26), 13, false, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
@@ -982,26 +1200,30 @@ fn tab_notif(app: &mut App, hdc: HDC) {
 
 fn tab_setting(app: &mut App, hdc: HDC) {
     // Sidebar kategori + baris saklar, kayak setting WebView.
-    let kategori = ["General", "Music", "Pomodoro", "Water", "About"];
+    let kategori = [
+        "General", "Display", "Appearance", "Music", "To-do", "Pomodoro", "Water", "Shelf",
+        "About",
+    ];
     for (i, nama) in kategori.iter().enumerate() {
-        let y = 72 + i as i32 * 26;
+        let y = 70 + i as i32 * 17;
         if i == app.set_kat {
-            kotak_bulat(hdc, rect(14, y, 96, 22), 8, Some(ABU_GELAP), None);
+            kotak_bulat(hdc, rect(14, y, 96, 16), 6, Some(ABU_GELAP), None);
         }
         teks(
             hdc,
             nama,
-            rect(22, y, 84, 22),
-            11,
+            rect(21, y, 84, 16),
+            10,
             true,
             if i == app.set_kat { PUTIH } else { ABU },
             DT_LEFT | DT_SINGLELINE | DT_VCENTER,
         );
-        app.hits.push((rect(14, y, 96, 22), Aksi::SettingKat(i)));
+        app.hits.push((rect(14, y, 96, 16), Aksi::SettingKat(i)));
     }
-    garis(hdc, 120, 72, 120, 216, KARTU, 1);
+    garis(hdc, 120, 70, 120, 222, KARTU, 1);
 
     let s = &app.data.settings;
+    let jumlah_monitor = daftar_monitor().len();
     // (indeks global setting, label, aktif, saklar?)
     let baris: Vec<(usize, String, bool, bool)> = match app.set_kat {
         0 => vec![
@@ -1009,38 +1231,93 @@ fn tab_setting(app: &mut App, hdc: HDC) {
             (4, "mulai bareng windows".into(), app.autostart, true),
             (2, "tampilkan baterai".into(), s.tampil_baterai, true),
             (3, "sembunyi saat fullscreen".into(), s.sembunyi_fullscreen, true),
+            (8, "privacy dots".into(), s.tampil_privasi, true),
+            (9, "hud volume".into(), s.hud_volume, true),
+            (10, "cek update".into(), s.cek_update, true),
+            (12, "mcp bridge (lokal)".into(), s.mcp_bridge, true),
         ],
-        1 => vec![(1, "lirik di notch".into(), s.lirik_notch, true)],
-        2 => vec![(5, format!("durasi fokus: {} menit", s.pomo_menit), false, false)],
-        3 => vec![(6, format!("target harian: {} ml", s.target_minum), false, false)],
+        1 => vec![(
+            14,
+            format!("monitor: {} dari {}", s.monitor + 1, jumlah_monitor),
+            false,
+            false,
+        )],
+        2 => vec![(13, "mode mascot".into(), s.mascot, true)],
+        3 => vec![
+            (1, "lirik di notch".into(), s.lirik_notch, true),
+            (7, "terjemahan lirik".into(), s.terjemah_lirik, true),
+        ],
+        4 => vec![],
+        5 => vec![(5, format!("durasi fokus: {} menit", s.pomo_menit), false, false)],
+        6 => vec![(6, format!("target harian: {} ml", s.target_minum), false, false)],
+        7 => vec![(11, "terima file dari hp (wifi)".into(), s.transfer_hp, true)],
         _ => Vec::new(),
     };
-    if app.set_kat == 4 {
-        teks(hdc, "Arusin Island", rect(132, 74, 234, 22), 16, true, PUTIH, DT_LEFT | DT_SINGLELINE);
+    if app.set_kat == 8 {
+        teks(hdc, "Arusin Island", rect(132, 72, 234, 22), 16, true, PUTIH, DT_LEFT | DT_SINGLELINE);
         teks(
             hdc,
             "notch dynamic island untuk windows, versi native rust + win32 tanpa webview. bagian dari ekosistem arus, terinspirasi konsep luna-land.",
-            rect(132, 102, 232, 72),
+            rect(132, 100, 232, 72),
             12,
             false,
             ABU_TAB,
             DT_LEFT | DT_WORDBREAK,
         );
-        teks(hdc, "versi 0.1.0", rect(132, 182, 234, 15), 11, false, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
+        teks(
+            hdc,
+            &format!("versi 0.1.0 build {BUILD_NATIVE}"),
+            rect(132, 182, 234, 15),
+            11,
+            false,
+            ABU_REDUP,
+            DT_LEFT | DT_SINGLELINE,
+        );
+        if let Some(alamat) = &app.mcp_alamat {
+            teks(hdc, &format!("mcp: {alamat}"), rect(132, 200, 234, 15), 11, false, TEAL, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
         return;
     }
+    if app.set_kat == 4 {
+        teks(hdc, "todo diatur langsung di tab todo", rect(132, 90, 234, 30), 12, false, ABU_TAB, DT_LEFT | DT_WORDBREAK);
+        return;
+    }
+    // Baris rapat kalau banyak (General 8 baris), longgar kalau sedikit.
+    let langkah = if baris.len() > 5 { 19 } else { 36 };
+    let tinggi_saklar = if baris.len() > 5 { 17 } else { 23 };
     for (n, (global, label, aktif, saklar)) in baris.iter().enumerate() {
-        let y = 72 + n as i32 * 36;
-        teks(hdc, label, rect(132, y, 178, 26), 13, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        let y = 70 + n as i32 * langkah;
+        teks(
+            hdc,
+            label,
+            rect(132, y, 178, langkah),
+            if baris.len() > 5 { 12 } else { 13 },
+            true,
+            PUTIH,
+            DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
+        );
         if *saklar {
-            let r = rect(322, y + 2, 40, 23);
-            kotak_bulat(hdc, r, 12, Some(if *aktif { TEAL } else { rgb(58, 58, 60) }), None);
-            lingkaran(hdc, if *aktif { 351 } else { 334 }, y + 13, 8, Some(PUTIH), None, 1);
+            let r = rect(322, y + (langkah - tinggi_saklar) / 2, 40, tinggi_saklar);
+            kotak_bulat(hdc, r, tinggi_saklar / 2, Some(if *aktif { TEAL } else { rgb(58, 58, 60) }), None);
+            lingkaran(
+                hdc,
+                if *aktif { 351 } else { 334 },
+                y + langkah / 2,
+                tinggi_saklar / 2 - 3,
+                Some(PUTIH),
+                None,
+                1,
+            );
         } else {
-            teks(hdc, "ubah ›", rect(310, y, 56, 26), 12, false, ABU_TAB, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+            teks(hdc, "ubah ›", rect(310, y, 56, langkah), 12, false, ABU_TAB, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
         }
-        garis(hdc, 132, y + 32, 366, y + 32, KARTU, 1);
-        app.hits.push((rect(128, y, 240, 32), Aksi::Setting(*global)));
+        garis(hdc, 132, y + langkah - 2, 366, y + langkah - 2, KARTU, 1);
+        app.hits.push((rect(128, y, 240, langkah), Aksi::Setting(*global)));
+    }
+    if app.set_kat == 7 {
+        if let Some(alamat) = &app.transfer_alamat {
+            teks(hdc, &format!("buka {alamat} di hp"), rect(132, 116, 234, 15), 11, false, TEAL, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
     }
 }
 
@@ -1136,17 +1413,21 @@ fn tangani_klik(app: &mut App, x: i32, y: i32) {
             simpan(app);
         }
         Aksi::Setting(i) => {
-            let s = &mut app.data.settings;
+            use std::sync::atomic::Ordering;
             match i {
-                0 => s.hover_buka = !s.hover_buka,
-                1 => s.lirik_notch = !s.lirik_notch,
-                2 => s.tampil_baterai = !s.tampil_baterai,
-                3 => s.sembunyi_fullscreen = !s.sembunyi_fullscreen,
+                0 => app.data.settings.hover_buka = !app.data.settings.hover_buka,
+                1 => app.data.settings.lirik_notch = !app.data.settings.lirik_notch,
+                2 => app.data.settings.tampil_baterai = !app.data.settings.tampil_baterai,
+                3 => {
+                    app.data.settings.sembunyi_fullscreen =
+                        !app.data.settings.sembunyi_fullscreen
+                }
                 4 => {
                     app.autostart = !app.autostart;
                     data::autostart_atur(app.autostart);
                 }
                 5 => {
+                    let s = &mut app.data.settings;
                     s.pomo_menit = match s.pomo_menit {
                         15 => 25,
                         25 => 45,
@@ -1157,7 +1438,8 @@ fn tangani_klik(app: &mut App, x: i32, y: i32) {
                         app.pomo_sisa = s.pomo_menit as u64 * 60;
                     }
                 }
-                _ => {
+                6 => {
+                    let s = &mut app.data.settings;
                     s.target_minum = match s.target_minum {
                         1500 => 2000,
                         2000 => 2500,
@@ -1165,10 +1447,41 @@ fn tangani_klik(app: &mut App, x: i32, y: i32) {
                         _ => 1500,
                     };
                 }
+                7 => app.data.settings.terjemah_lirik = !app.data.settings.terjemah_lirik,
+                8 => {
+                    app.data.settings.tampil_privasi = !app.data.settings.tampil_privasi;
+                    fitur::PRIVASI_NYALA
+                        .store(app.data.settings.tampil_privasi, Ordering::SeqCst);
+                }
+                9 => {
+                    app.data.settings.hud_volume = !app.data.settings.hud_volume;
+                    fitur::HUD_NYALA.store(app.data.settings.hud_volume, Ordering::SeqCst);
+                }
+                10 => app.data.settings.cek_update = !app.data.settings.cek_update,
+                11 => {
+                    app.data.settings.transfer_hp = !app.data.settings.transfer_hp;
+                    app.transfer_alamat =
+                        fitur::transfer_atur(app.data.settings.transfer_hp);
+                }
+                12 => {
+                    app.data.settings.mcp_bridge = !app.data.settings.mcp_bridge;
+                    app.mcp_alamat = fitur::mcp_atur(app.data.settings.mcp_bridge);
+                }
+                13 => app.data.settings.mascot = !app.data.settings.mascot,
+                _ => {
+                    let jumlah = daftar_monitor().len().max(1);
+                    app.data.settings.monitor = (app.data.settings.monitor + 1) % jumlah;
+                    pasang_posisi(app, true);
+                }
             }
             simpan(app);
         }
         Aksi::SettingKat(k) => app.set_kat = k,
+        Aksi::BukaUpdate => {
+            let _ = std::process::Command::new("explorer")
+                .arg("https://github.com/epep32/ArusinIsland/releases")
+                .spawn();
+        }
         Aksi::Kecilkan => tutup(app),
         Aksi::Sembunyi => sembunyi_tampil(app),
         Aksi::NotifBersihkan => app.notif.clear(),
@@ -1191,19 +1504,18 @@ fn sembunyi_tampil(app: &mut App) {
     }
 }
 
-fn layar_penuh() -> bool {
+fn layar_penuh(app: &App) -> bool {
     unsafe {
         let fg = GetForegroundWindow();
-        if fg.is_invalid() {
+        if fg.is_invalid() || fg == app.hwnd {
             return false;
         }
         let mut r = RECT::default();
         if GetWindowRect(fg, &mut r).is_err() {
             return false;
         }
-        let lebar = GetSystemMetrics(SM_CXSCREEN);
-        let tinggi = GetSystemMetrics(SM_CYSCREEN);
-        r.left <= 0 && r.top <= 0 && r.right >= lebar && r.bottom >= tinggi
+        let m = app.monitor_rect;
+        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
     }
 }
 
@@ -1257,6 +1569,12 @@ fn tanda_layar(app: &App) -> String {
         app.pomo_jalan,
         app.data.minum_ml,
         app.notif.len()
+    ) + &format!(
+        "|{:?}|{:?}|{}|{:?}",
+        hud_teks(app),
+        privasi_aktif(app),
+        app.terjemah_cache.len(),
+        app.update_build
     )
 }
 
@@ -1343,11 +1661,68 @@ fn tick(app: &mut App) {
             }
         }
     }
+    // hasil terjemahan dari thread
+    if let Ok(mut slot) = app.terjemah_hasil.lock() {
+        if let Some((asli, hasil)) = slot.take() {
+            if app.terjemah_cache.len() > 200 {
+                app.terjemah_cache.clear();
+            }
+            app.terjemah_cache.insert(asli, hasil);
+            gambar_ulang(app);
+        }
+    }
+    // minta terjemahan baris aktif kalau toggle nyala
+    if app.data.settings.terjemah_lirik && app.terbuka && app.tab == 0 {
+        let m = media_klon(app);
+        let aktif = app
+            .lirik
+            .lock()
+            .ok()
+            .and_then(|l| l.aktif(m.posisi_sekarang()).map(|i| l.baris[i].1.clone()));
+        if let Some(baris) = aktif {
+            if !app.terjemah_cache.contains_key(&baris) && app.terjemah_pending != baris {
+                app.terjemah_pending = baris.clone();
+                let slot = app.terjemah_hasil.clone();
+                std::thread::spawn(move || {
+                    let hasil = data::terjemah(&baris);
+                    if let Ok(mut s) = slot.lock() {
+                        *s = Some((baris, hasil));
+                    }
+                });
+            }
+        }
+    }
     atur_timer(app);
 }
 
 fn tick_lambat(app: &mut App) {
     app.baterai = media::baterai();
+    let update_slot = app.update_slot.clone();
+    if let Ok(slot) = update_slot.lock() {
+        if let Some(build) = *slot {
+            if app.update_build != Some(build) {
+                app.update_build = Some(build);
+                if build > BUILD_NATIVE && app.data.settings.cek_update {
+                    tambah_notif(app, &format!("update native build {build} sudah rilis"));
+                }
+                gambar_ulang(app);
+            }
+        }
+    }
+    if app.data.settings.mcp_bridge {
+        let m = media_klon(app);
+        let status = format!(
+            "{{\"musik\":{{\"judul\":{},\"artis\":{},\"main\":{}}},\"pomodoro\":{{\"sisa_detik\":{},\"jalan\":{}}},\"todo_belum\":{},\"minum_ml\":{}}}",
+            fitur::json_teks(&m.judul),
+            fitur::json_teks(&m.artis),
+            m.main,
+            app.pomo_sisa,
+            app.pomo_jalan,
+            app.data.todos.iter().filter(|t| !t.1).count(),
+            app.data.minum_ml
+        );
+        fitur::mcp_status_atur(status);
+    }
     if let Some((persen, cas)) = app.baterai {
         if persen <= 20 && !cas && !app.baterai_diingatkan {
             app.baterai_diingatkan = true;
@@ -1366,7 +1741,7 @@ fn tick_lambat(app: &mut App) {
     }
     // sadar fullscreen
     if app.data.settings.sembunyi_fullscreen && !app.tersembunyi {
-        let penuh = layar_penuh();
+        let penuh = layar_penuh(app);
         if penuh && !app.fullscreen_sembunyi {
             app.fullscreen_sembunyi = true;
             unsafe {
@@ -1418,8 +1793,10 @@ fn menu_tray(app: &mut App) {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
         let tampil = wide(if app.tersembunyi { "Tampil" } else { "Sembunyi" });
+        let setting = wide("Setting");
         let keluar = wide("Keluar");
         let _ = AppendMenuW(menu, MF_STRING, 1, PCWSTR(tampil.as_ptr()));
+        let _ = AppendMenuW(menu, MF_STRING, 3, PCWSTR(setting.as_ptr()));
         let _ = AppendMenuW(menu, MF_STRING, 2, PCWSTR(keluar.as_ptr()));
         let mut pos = POINT::default();
         let _ = GetCursorPos(&mut pos);
@@ -1436,6 +1813,13 @@ fn menu_tray(app: &mut App) {
         let _ = DestroyMenu(menu);
         match pilihan.0 {
             1 => sembunyi_tampil(app),
+            3 => {
+                if app.tersembunyi {
+                    sembunyi_tampil(app);
+                }
+                app.tab = 8;
+                buka(app, true);
+            }
             2 => {
                 tray_hapus(app.hwnd);
                 PostQuitMessage(0);
@@ -1716,7 +2100,43 @@ fn main() {
         fullscreen_sembunyi: false,
         tick: 0,
         autostart: data::autostart_aktif(),
+        status_fitur: Arc::new(Mutex::new(fitur::StatusFitur::default())),
+        terjemah_cache: std::collections::HashMap::new(),
+        terjemah_pending: String::new(),
+        terjemah_hasil: Arc::new(Mutex::new(None)),
+        update_slot: Arc::new(Mutex::new(None)),
+        update_build: None,
+        transfer_alamat: None,
+        mcp_alamat: None,
+        monitor_rect: RECT::default(),
     });
+
+    // Fitur tambahan: poll privasi/HUD, server kalau toggle tersimpan
+    // nyala, cek update sekarang + tiap 6 jam.
+    {
+        use std::sync::atomic::Ordering;
+        fitur::PRIVASI_NYALA.store(app.data.settings.tampil_privasi, Ordering::SeqCst);
+        fitur::HUD_NYALA.store(app.data.settings.hud_volume, Ordering::SeqCst);
+        fitur::mulai_poll_fitur(app.status_fitur.clone());
+        if app.data.settings.transfer_hp {
+            app.transfer_alamat = fitur::transfer_atur(true);
+        }
+        if app.data.settings.mcp_bridge {
+            app.mcp_alamat = fitur::mcp_atur(true);
+        }
+        let slot = app.update_slot.clone();
+        let cek = app.data.settings.cek_update;
+        std::thread::spawn(move || loop {
+            if cek {
+                if let Some(build) = data::build_native_terbaru() {
+                    if let Ok(mut s) = slot.lock() {
+                        *s = Some(build);
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_secs(6 * 3600));
+        });
+    }
 
     unsafe {
         // Tanpa ini Windows men-stretch bitmap notch di scaling
