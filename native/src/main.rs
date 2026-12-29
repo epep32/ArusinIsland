@@ -31,7 +31,7 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER_TICK: usize = 1;
 const TIMER_LAMBAT: usize = 2;
 /// Build native ini; pengingat update membandingkan dengan rilis.
-const BUILD_NATIVE: u32 = 11;
+const BUILD_NATIVE: u32 = 12;
 
 const LEBAR_PANEL: i32 = 440;
 const TINGGI_NOTCH: i32 = 36;
@@ -183,7 +183,7 @@ fn privasi_aktif(app: &App) -> (bool, bool) {
 fn segmen_notch(app: &App, m: &Media) -> Segmen {
     // Logo Arusin selalu di kiri pill kayak luna (logo + jam +
     // baterai), mascot/eq menyusul kalau aktif.
-    let kiri = 20
+    let kiri = 24
         + if app.data.settings.mascot {
             10 + 19 + if m.ada && m.main { 31 } else { 0 }
         } else if m.ada && m.main {
@@ -752,92 +752,162 @@ fn ikon(hdc: HDC, tab: usize, cx: i32, cy: i32, warna: COLORREF) {
 // putih tebal di tengah. Tiga bentuk saja, tanpa panel/titik/
 // detail kecil yang hilang di 16px. Geometri sama dengan
 // scripts/make_icon.py dan native/build.rs (ikon exe).
-// GDI tidak anti-alias, jadi logo digambar 4x di bitmap
-// terpisah lalu diperkecil HALFTONE, hasilnya di-cache per
-// ukuran+latar biar animasi tidak alokasi bitmap tiap frame.
-fn gambar_logo_skala(hdc: HDC, s: i32) {
-    let f = |v: f32| (s as f32 * v).round() as i32;
-    // kotak membulat gelap, tanpa garis tepi
-    kotak_bulat(hdc, rect(0, 0, s, s), f(0.24), Some(rgb(22, 26, 30)), None);
-    unsafe {
-        // kapsul pill outline teal tebal
-        let pen = CreatePen(PS_SOLID, f(0.076).max(1), TEAL);
-        let pen_lama = SelectObject(hdc, pen);
-        let brush_lama = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-        let _ = RoundRect(
-            hdc,
-            f(0.13),
-            f(0.30),
-            f(0.87),
-            f(0.70),
-            f(0.40),
-            f(0.40),
-        );
-        SelectObject(hdc, pen_lama);
-        SelectObject(hdc, brush_lama);
-        let _ = DeleteObject(pen);
-    }
-    // satu gelombang arus putih tebal, ujung dipotong rata
-    let tebal = f(0.084).max(1);
-    let langkah = 32;
-    let mut prev: Option<(i32, i32)> = None;
-    for k in 0..=langkah {
-        let fx = k as f32 / langkah as f32;
-        let gx = f(0.29 + 0.42 * fx);
-        let gy = f(0.50 + 0.07 * (fx * std::f32::consts::TAU).sin());
-        if let Some((ox, oy)) = prev {
-            garis(hdc, ox, oy, gx, gy, PUTIH, tebal);
-        }
-        prev = Some((gx, gy));
-    }
-}
-
+// Render per piksel SDF di resolusi fisik, lihat bitmap_logo.
 thread_local! {
-    static CACHE_LOGO: std::cell::RefCell<Vec<(i32, COLORREF, HBITMAP)>> =
+    // (lebar fisik, tinggi fisik, latar, pill, bitmap)
+    static CACHE_LOGO: std::cell::RefCell<Vec<(i32, i32, COLORREF, bool, HBITMAP)>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-fn gambar_logo(hdc: HDC, x: i32, y: i32, ukuran: i32, latar: COLORREF) {
-    unsafe {
-        let bmp = CACHE_LOGO.with(|cache| {
-            let mut cache = cache.borrow_mut();
-            if let Some((_, _, bmp)) = cache
-                .iter()
-                .find(|(u, l, _)| *u == ukuran && *l == latar)
-            {
-                return *bmp;
+fn sd_kotak_bulat(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32, r: f32) -> f32 {
+    let qx = (px - cx).abs() - (hx - r);
+    let qy = (py - cy).abs() - (hy - r);
+    let (ax, ay) = (qx.max(0.0), qy.max(0.0));
+    (ax * ax + ay * ay).sqrt() + qx.max(qy).min(0.0) - r
+}
+
+// Warna logo di titik logis. Pill: tanpa kotak gelap (nyatu sama
+// latar pill, bikin burik), kapsul teal + gelombang putih tebal
+// 3px biar kontras dan kebaca di ukuran kecil kayak luna.
+// Kotak: logo persegi buat sidebar setting.
+fn warna_logo(x: f32, y: f32, w: f32, h: f32, pill: bool) -> Option<(u8, u8, u8)> {
+    if pill {
+        let mut warna = None;
+        if sd_kotak_bulat(x, y, w / 2.0, h / 2.0, w / 2.0 - 1.5, h / 2.0 - 1.5, h / 2.0 - 1.5).abs() <= 1.5 {
+            warna = Some((53, 196, 181));
+        }
+        let (x0, x1) = (w * 0.25, w * 0.75);
+        if (x0..=x1).contains(&x) {
+            let fx = (x - x0) / (x1 - x0);
+            let gy = h / 2.0 + 2.0 * (fx * std::f32::consts::TAU).sin();
+            let slope = 2.0 * std::f32::consts::TAU / (x1 - x0)
+                * (fx * std::f32::consts::TAU).cos();
+            if (y - gy).abs() / (1.0 + slope * slope).sqrt() <= 1.5 {
+                warna = Some((245, 245, 247));
             }
-            // Render 4x lalu perkecil HALFTONE = anti-alias GDI.
-            let besar = ukuran * 4;
-            let mem = CreateCompatibleDC(hdc);
-            let bmp_besar = CreateCompatibleBitmap(hdc, besar, besar);
-            let lama_besar = SelectObject(mem, bmp_besar);
-            isi_rect(mem, rect(0, 0, besar, besar), latar);
-            gambar_logo_skala(mem, besar);
-            let bmp = CreateCompatibleBitmap(hdc, ukuran, ukuran);
-            let mem2 = CreateCompatibleDC(hdc);
-            let lama2 = SelectObject(mem2, bmp);
-            SetStretchBltMode(mem2, HALFTONE);
-            let _ = SetBrushOrgEx(mem2, 0, 0, None);
-            let _ = StretchBlt(mem2, 0, 0, ukuran, ukuran, mem, 0, 0, besar, besar, SRCCOPY);
-            SelectObject(mem2, lama2);
-            let _ = DeleteDC(mem2);
-            SelectObject(mem, lama_besar);
-            let _ = DeleteObject(bmp_besar);
-            let _ = DeleteDC(mem);
-            cache.push((ukuran, latar, bmp));
+        }
+        return warna;
+    }
+    let (nx, ny) = (x / w, y / h);
+    let mut warna = None;
+    if sd_kotak_bulat(nx, ny, 0.5, 0.5, 0.5, 0.5, 0.24) <= 0.0 {
+        warna = Some((22, 26, 30));
+    }
+    if sd_kotak_bulat(nx, ny, 0.5, 0.5, 0.37, 0.20, 0.20).abs() <= 0.045 {
+        warna = Some((53, 196, 181));
+    }
+    if (0.29..=0.71).contains(&nx) {
+        let fx = (nx - 0.29) / 0.42;
+        let gy = 0.50 + 0.07 * (fx * std::f32::consts::TAU).sin();
+        let slope = 0.07 * std::f32::consts::TAU / 0.42
+            * (fx * std::f32::consts::TAU).cos();
+        if (ny - gy).abs() / (1.0 + slope * slope).sqrt() <= 0.05 {
+            warna = Some((245, 245, 247));
+        }
+    }
+    warna
+}
+
+// Render logo per piksel di resolusi fisik DPI sebenarnya,
+// supersample 8x8, tanpa downscale HALFTONE yang bikin blur.
+// Hasil di-cache per ukuran fisik + latar.
+fn bitmap_logo(hdc: HDC, w_logis: i32, h_logis: i32, skala: f32, latar: COLORREF, pill: bool) -> HBITMAP {
+    let skala = skala.max(0.5);
+    let pw = ((w_logis as f32 * skala).round() as i32).max(1);
+    let ph = ((h_logis as f32 * skala).round() as i32).max(1);
+    CACHE_LOGO.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((_, _, _, _, bmp)) = cache
+            .iter()
+            .find(|(cw, ch, l, pl, _)| *cw == pw && *ch == ph && *l == latar && *pl == pill)
+        {
+            return *bmp;
+        }
+        let bmp = unsafe {
+            let mut info = BITMAPINFO::default();
+            info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+            info.bmiHeader.biWidth = pw;
+            info.bmiHeader.biHeight = -ph; // top-down
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            info.bmiHeader.biCompression = BI_RGB.0;
+            let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+            let bmp = CreateDIBSection(hdc, &info, DIB_RGB_COLORS, &mut bits, None, 0)
+                .unwrap_or_default();
+            if !bits.is_null() {
+                let piksel = std::slice::from_raw_parts_mut(
+                    bits as *mut u8,
+                    (pw * ph * 4) as usize,
+                );
+                let (br, bg, bb) = (
+                    (latar.0 & 0xff) as u32,
+                    ((latar.0 >> 8) & 0xff) as u32,
+                    ((latar.0 >> 16) & 0xff) as u32,
+                );
+                let ss = 8i32;
+                for j in 0..ph {
+                    for i in 0..pw {
+                        let (mut r, mut g, mut b, mut a) = (0u32, 0u32, 0u32, 0u32);
+                        for dj in 0..ss {
+                            for di in 0..ss {
+                                // titik sampel dalam koordinat logis
+                                let x = (i * ss + di) as f32 / (ss as f32 * skala);
+                                let y = (j * ss + dj) as f32 / (ss as f32 * skala);
+                                if let Some((pr, pg, pb)) =
+                                    warna_logo(x, y, w_logis as f32, h_logis as f32, pill)
+                                {
+                                    r += pr as u32;
+                                    g += pg as u32;
+                                    b += pb as u32;
+                                    a += 1;
+                                }
+                            }
+                        }
+                        let total = (ss * ss) as u32;
+                        let idx = ((j * pw + i) * 4) as usize;
+                        piksel[idx] = ((b + bb * (total - a)) / total) as u8;
+                        piksel[idx + 1] = ((g + bg * (total - a)) / total) as u8;
+                        piksel[idx + 2] = ((r + br * (total - a)) / total) as u8;
+                        piksel[idx + 3] = 255;
+                    }
+                }
+            }
             bmp
-        });
+        };
+        cache.push((pw, ph, latar, pill, bmp));
+        bmp
+    })
+}
+
+fn tempel_logo(hdc: HDC, bmp: HBITMAP, x: i32, y: i32, w_logis: i32, h_logis: i32, skala: f32) {
+    unsafe {
+        let pw = ((w_logis as f32 * skala.max(0.5)).round() as i32).max(1);
+        let ph = ((h_logis as f32 * skala.max(0.5)).round() as i32).max(1);
         let mem = CreateCompatibleDC(hdc);
         let lama = SelectObject(mem, bmp);
-        let _ = BitBlt(hdc, x, y, ukuran, ukuran, mem, 0, 0, SRCCOPY);
+        // Sumber sudah persis ukuran fisik tujuan, jadi pemetaan
+        // 1:1; COLORONCOLOR biar tidak di-blur HALFTONE.
+        SetStretchBltMode(hdc, COLORONCOLOR);
+        let _ = StretchBlt(hdc, x, y, w_logis, h_logis, mem, 0, 0, pw, ph, SRCCOPY);
         SelectObject(mem, lama);
         let _ = DeleteDC(mem);
     }
 }
 
+fn gambar_logo(hdc: HDC, x: i32, y: i32, ukuran: i32, latar: COLORREF, skala: f32) {
+    let bmp = bitmap_logo(hdc, ukuran, ukuran, skala, latar, false);
+    tempel_logo(hdc, bmp, x, y, ukuran, ukuran, skala);
+}
+
+// Logo di pill (dian): 24x18, lebih besar dari sebelumnya 20x20
+// kotak gelap, bentuknya kapsul + gelombang doang kayak luna.
+fn gambar_logo_pill(hdc: HDC, x: i32, cy: i32, skala: f32) {
+    let bmp = bitmap_logo(hdc, 24, 18, skala, HITAM, true);
+    tempel_logo(hdc, bmp, x, cy - 9, 24, 18, skala);
+}
+
 // Warna piksel logo ternormalisasi buat ikon tray/jendela
-// ber-alpha, geometri sama dengan gambar_logo_skala.
+// ber-alpha, geometri sama dengan warna_logo kotak.
 fn piksel_logo(x: f32, y: f32) -> Option<(u8, u8, u8)> {
     fn sd_kotak(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32, r: f32) -> f32 {
         let qx = (px - cx).abs() - (hx - r);
@@ -1043,8 +1113,8 @@ fn gambar_notch(app: &mut App, hdc: HDC, w: i32, h: i32) {
     let teks_tampil_w = seg.teks.min((w - 40 - (total - seg.teks)).max(40));
     total = total - seg.teks + teks_tampil_w;
     let mut x = (w - total) / 2;
-    gambar_logo(hdc, x, cy - 10, 20, HITAM);
-    x += 20;
+    gambar_logo_pill(hdc, x, cy, app.skala);
+    x += 24;
     if app.data.settings.mascot {
         x += 10;
         // Mata mascot: dua oval putih berkedip, lonjak saat lagu main.
@@ -2173,7 +2243,7 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
     isi_rect(hdc, rect(0, 0, LEBAR_SETTING, TINGGI_SETTING), SET_BG);
     isi_rect(hdc, rect(0, 0, 210, TINGGI_SETTING), SET_SIDEBAR);
     // logo + nama di sidebar
-    gambar_logo(hdc, 22, 24, 30, SET_SIDEBAR);
+    gambar_logo(hdc, 22, 24, 30, SET_SIDEBAR, app.skala);
     teks(hdc, "Arusin Island", rect(62, 24, 140, 20), 16, true, SET_INK, DT_LEFT | DT_SINGLELINE);
     teks(hdc, &format!("v0.1.0 · native {}", BUILD_NATIVE), rect(62, 44, 140, 15), 11, false, SET_MUTED, DT_LEFT | DT_SINGLELINE);
 
@@ -2598,7 +2668,7 @@ unsafe extern "system" fn wnd_proc(
                 let xf = XFORM { eM11: sx, eM12: 0.0, eM21: 0.0, eM22: sy, eDx: 0.0, eDy: 0.0 };
                 let _ = SetWorldTransform(mem, &xf);
                 gambar_setting(app, mem);
-                let _ = StretchBlt(hdc, 0, 0, fw, fh, mem, 0, 0, LEBAR_SETTING, TINGGI_SETTING, SRCCOPY);
+                let _ = BitBlt(hdc, 0, 0, fw, fh, mem, 0, 0, SRCCOPY);
                 SelectObject(mem, bmp_lama);
                 let _ = DeleteObject(bmp);
                 let _ = DeleteDC(mem);
@@ -2664,7 +2734,7 @@ unsafe extern "system" fn wnd_proc(
             } else {
                 gambar(app, mem, w, h);
             }
-            let _ = StretchBlt(hdc, 0, 0, fw, fh, mem, 0, 0, w, h, SRCCOPY);
+            let _ = BitBlt(hdc, 0, 0, fw, fh, mem, 0, 0, SRCCOPY);
             SelectObject(mem, bmp_lama);
             let _ = DeleteObject(bmp);
             let _ = DeleteDC(mem);
