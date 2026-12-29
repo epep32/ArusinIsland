@@ -31,7 +31,7 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER_TICK: usize = 1;
 const TIMER_LAMBAT: usize = 2;
 /// Build native ini; pengingat update membandingkan dengan rilis.
-const BUILD_NATIVE: u32 = 7;
+const BUILD_NATIVE: u32 = 8;
 
 const LEBAR_PANEL: i32 = 440;
 const TINGGI_NOTCH: i32 = 36;
@@ -2018,13 +2018,14 @@ const SET_INK: COLORREF = COLORREF(0x00141414);
 const SET_MUTED: COLORREF = COLORREF(0x006e6e6e);
 const SET_LINE: COLORREF = COLORREF(0x00d8dfE1);
 const SET_OFF: COLORREF = COLORREF(0x00bec6c8);
+const SET_TEAL: COLORREF = COLORREF(0x006e760f); // #0f766e teal gelap Arusin, BGR
 
 fn saklar_setting(hdc: HDC, x: i32, y: i32, aktif: bool) {
     kotak_bulat(
         hdc,
         rect(x, y, 38, 22),
         11,
-        Some(if aktif { SET_INK } else { SET_OFF }),
+        Some(if aktif { SET_TEAL } else { SET_OFF }),
         None,
     );
     lingkaran(hdc, if aktif { x + 27 } else { x + 11 }, y + 11, 8, Some(SET_CARD), None, 1);
@@ -2095,7 +2096,7 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
     app.setting_hits.push((rect(18, 540, 86, 26), Aksi::SetBahasa(false)));
     app.setting_hits.push((rect(106, 540, 86, 26), Aksi::SetBahasa(true)));
     let r_buka = rect(14, 582, 182, 40);
-    kotak_bulat(hdc, r_buka, 12, Some(SET_INK), None);
+    kotak_bulat(hdc, r_buka, 12, Some(SET_TEAL), None);
     teks(hdc, t(app, "Buka Island", "Open Island"), r_buka, 13, true, SET_CARD, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     app.setting_hits.push((r_buka, Aksi::BukaIsland));
 
@@ -2147,7 +2148,7 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
                     DT_LEFT | DT_SINGLELINE,
                 );
                 if dipilih {
-                    lingkaran(hdc, cx + 278, 140, 10, Some(SET_INK), None, 1);
+                    lingkaran(hdc, cx + 278, 140, 10, Some(SET_TEAL), None, 1);
                     garis(hdc, cx + 273, 140, cx + 277, 144, SET_CARD, 2);
                     garis(hdc, cx + 277, 144, cx + 284, 135, SET_CARD, 2);
                 }
@@ -2209,7 +2210,7 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
             };
             teks(hdc, &info, rect(x + 16, 122, w - 32, 16), 12, false, SET_MUTED, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
             let r = rect(x + 16, 152, 140, 36);
-            kotak_bulat(hdc, r, 12, Some(SET_INK), None);
+            kotak_bulat(hdc, r, 12, Some(SET_TEAL), None);
             teks(hdc, if s.transfer_hp { t(app, "Putus", "Disconnect") } else { "Connect" }, r, 13, true, SET_CARD, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
             app.setting_hits.push((r, Aksi::Setting(11)));
             teks(hdc, t(app, "Tab Files di Island menampilkan file yang sudah masuk, klik buat membuka.", "The Files tab in Island lists received files, click to open."), rect(x, 234, w, 36), 12, false, SET_MUTED, DT_LEFT | DT_WORDBREAK);
@@ -2237,7 +2238,7 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
             };
             teks(hdc, &status, rect(x + 16, 142, w - 32, 16), 12, true, SET_INK, DT_LEFT | DT_SINGLELINE);
             let r = rect(x, 194, 170, 38);
-            kotak_bulat(hdc, r, 12, Some(SET_INK), None);
+            kotak_bulat(hdc, r, 12, Some(SET_TEAL), None);
             teks(hdc, t(app, "Buka Rilis", "Open Releases"), r, 13, true, SET_CARD, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
             app.setting_hits.push((r, Aksi::BukaUpdate));
         }
