@@ -5,12 +5,13 @@ let buka = false, anim = null;
 
 // Animasi ukuran jendela dari Rust supaya tengah-atas tetap jadi jangkar,
 // area transparan tidak menghalangi klik aplikasi di bawahnya.
-function ubahUkuran([w, h]) {
+function ubahUkuran([w, h], halus = false) {
   if (!invoke) return;
   cancelAnimationFrame(anim);
   const dari = [innerWidth, innerHeight], mulai = performance.now();
   const langkah = t => {
-    const p = Math.min(1, (t - mulai) / 420), c = 1.35, e = 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2);
+    const p = Math.min(1, (t - mulai) / (halus ? 350 : 420)), c = 1.35;
+    const e = halus ? 1 - Math.pow(1 - p, 3) : 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2);
     invoke('atur_ukuran', {
       lebar: Math.round(dari[0] + (w - dari[0]) * e),
       tinggi: Math.round(dari[1] + (h - dari[1]) * e),
@@ -107,16 +108,30 @@ function posisiKini() {
   return Math.min(media.posisi + maju, media.durasi || Infinity);
 }
 
+// Lebar notch kecil mengikuti panjang baris lirik aktif: diukur pakai canvas
+// dengan font yang sama, dibatasi 200-520px, sisanya ellipsis.
+const ukurCtx = document.createElement('canvas').getContext('2d');
+function lebarNotch(teks) {
+  if (!teks) return 200;
+  const gaya = getComputedStyle($('laguKecil'));
+  ukurCtx.font = `${gaya.fontWeight} ${gaya.fontSize} ${gaya.fontFamily}`;
+  let lebar = ukurCtx.measureText(teks).width + 78; // padding + titik + eq + gap
+  if (!$('pomoKecil').hidden) lebar += 58;
+  return Math.round(Math.min(520, Math.max(200, lebar)));
+}
+function sesuaikanLebar(teks) {
+  const lebar = lebarNotch(teks);
+  if (Math.abs(KECIL[0] - lebar) > 2) { KECIL = [lebar, 44]; if (!buka) ubahUkuran(KECIL, true); }
+}
+
 function tampilMusik() {
   const ada = !!(media && media.judul);
   $('musik').hidden = !ada;
   $('musikKosong').hidden = ada;
   $('laguKecil').hidden = !ada;
   $('jamKecil').hidden = ada;
-  const lebar = ada ? 340 : 200;
-  if (KECIL[0] !== lebar) { KECIL = [lebar, 44]; if (!buka) ubahUkuran(KECIL); }
   document.body.classList.toggle('main', !!(ada && media.main));
-  if (!ada) return;
+  if (!ada) { sesuaikanLebar(''); return; }
   $('judulLagu').textContent = media.judul;
   $('artisLagu').textContent = media.artis;
   $('musikToggle').textContent = media.main ? '⏸' : '▶';
@@ -133,6 +148,7 @@ function tampilMusik() {
   $('lirikAktif').textContent = aktif || media.judul;
   $('lirikBerikut').textContent = berikut;
   $('laguKecil').textContent = aktif || media.judul;
+  sesuaikanLebar(aktif || media.judul);
   $('progresIsi').style.width = (media.durasi ? Math.min(100, posisiKini() / media.durasi * 100) : 0) + '%';
 }
 
