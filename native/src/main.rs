@@ -31,7 +31,7 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER_TICK: usize = 1;
 const TIMER_LAMBAT: usize = 2;
 /// Build native ini; pengingat update membandingkan dengan rilis.
-const BUILD_NATIVE: u32 = 15;
+const BUILD_NATIVE: u32 = 16;
 
 const LEBAR_PANEL: i32 = 412;
 const TINGGI_NOTCH: i32 = 34;
@@ -40,7 +40,7 @@ const TINGGI_NOTCH: i32 = 34;
 // lirik/setting lebih tinggi, sisanya sedang.
 fn tinggi_panel(app: &App) -> i32 {
     match app.tab {
-        0 => 212,
+        0 => if app.pin { 212 } else { 188 },
         1 => 272,
         _ => 240,
     }
@@ -807,9 +807,9 @@ fn jarak_ikon(jenis: usize, x: f32, y: f32) -> f32 {
             d
         }
         9 => {
-            // prev: palang + segitiga isi
-            (sd_seg(x, y, -7.5, -7.0, -7.5, 7.0) - 1.3)
-                .min(sd_segitiga(x, y, (8.0, -7.5), (8.0, 7.5), (-4.0, 0.0)))
+            // prev: dua segitiga isi kayak luna
+            sd_segitiga(x, y, (-1.0, -7.0), (-1.0, 7.0), (-9.0, 0.0))
+                .min(sd_segitiga(x, y, (9.0, -7.0), (9.0, 7.0), (1.0, 0.0)))
         }
         10 => sd_segitiga(x, y, (-5.5, -8.0), (-5.5, 8.0), (8.5, 0.0)),
         11 => {
@@ -818,9 +818,9 @@ fn jarak_ikon(jenis: usize, x: f32, y: f32) -> f32 {
                 .min(sd_kotak_bulat(x, y, 4.0, 0.0, 2.0, 8.0, 1.2))
         }
         12 => {
-            // next: segitiga isi + palang
-            (sd_seg(x, y, 7.5, -7.0, 7.5, 7.0) - 1.3)
-                .min(sd_segitiga(x, y, (-8.0, -7.5), (-8.0, 7.5), (4.0, 0.0)))
+            // next: dua segitiga isi kayak luna
+            sd_segitiga(x, y, (-9.0, -7.0), (-9.0, 7.0), (-1.0, 0.0))
+                .min(sd_segitiga(x, y, (1.0, -7.0), (1.0, 7.0), (9.0, 0.0)))
         }
         13 => sd_seg(x, y, -7.0, 0.0, 7.0, 0.0) - 1.2,
         _ => {
@@ -1475,37 +1475,38 @@ fn tab_musik(app: &mut App, hdc: HDC) {
     // aktif tebal rata kiri, terjemahan/baris berikut abu kecil,
     // progres tipis, kontrol polos di tengah bawah.
     let m = media_klon(app);
+    let dy = if app.pin { 0 } else { -24 };
     if !m.ada || m.judul.is_empty() {
         // Kosong persis luna: kotak cover kiri, judul di kanannya,
         // ajakan redup rata kiri di bawahnya. Tanpa ikon tengah.
-        kotak_bulat(hdc, rect(20, 44, 46, 46), 12, Some(COVER_BG), None);
-        ikon_ukuran(hdc, 0, 43, 67, 22, ABU, COVER_BG);
-        teks(hdc, t(app, "Tidak Ada Lagu", "No Song Playing"), rect(78, 48, 330, 22), 16, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-        teks_bobot(hdc, "Spotify · YouTube · Browser", rect(78, 70, 330, 18), 12, 500, ABU, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-        teks_bobot(hdc, t(app, "Putar lagu untuk lirik live", "Play a song for live lyrics"), rect(20, 108, 372, 18), 13, 500, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
-        kotak_bulat(hdc, rect(58, 142, 296, 3), 2, Some(ABU_GELAP), None);
-        teks_bobot(hdc, "0:00", rect(20, 136, 34, 14), 11, 500, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
-        teks_bobot(hdc, "0:00", rect(358, 136, 34, 14), 11, 500, ABU_REDUP, DT_RIGHT | DT_SINGLELINE);
+        kotak_bulat(hdc, rect(20, 44 + dy, 46, 46), 12, Some(COVER_BG), None);
+        ikon_ukuran(hdc, 0, 43, 67 + dy, 22, ABU, COVER_BG);
+        teks(hdc, t(app, "Tidak Ada Lagu", "No Song Playing"), rect(78, 48 + dy, 330, 22), 16, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        teks_bobot(hdc, "Spotify · YouTube · Browser", rect(78, 70 + dy, 330, 18), 12, 500, ABU, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        teks_bobot(hdc, t(app, "Putar lagu untuk lirik live", "Play a song for live lyrics"), rect(20, 108 + dy, 372, 18), 13, 500, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
+        kotak_bulat(hdc, rect(58, 142 + dy, 296, 3), 2, Some(ABU_GELAP), None);
+        teks_bobot(hdc, "0:00", rect(20, 136 + dy, 34, 14), 11, 500, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
+        teks_bobot(hdc, "0:00", rect(358, 136 + dy, 34, 14), 11, 500, ABU_REDUP, DT_RIGHT | DT_SINGLELINE);
         for (i, jenis) in [9usize, 10, 12].iter().enumerate() {
-            ikon_ukuran(hdc, *jenis, 166 + i as i32 * 40, 176, 20, PUTIH, HITAM);
+            ikon_ukuran(hdc, *jenis, 166 + i as i32 * 40, 176 + dy, 20, PUTIH, HITAM);
         }
         return;
     }
     match &m.cover {
-        Some(piksel) => gambar_cover(hdc, piksel, 20, 44),
+        Some(piksel) => gambar_cover(hdc, piksel, 20, 44 + dy),
         None => {
-            kotak_bulat(hdc, rect(20, 44, 46, 46), 12, Some(COVER_BG), None);
-            ikon_ukuran(hdc, 0, 43, 67, 22, ABU, COVER_BG);
+            kotak_bulat(hdc, rect(20, 44 + dy, 46, 46), 12, Some(COVER_BG), None);
+            ikon_ukuran(hdc, 0, 43, 67 + dy, 22, ABU, COVER_BG);
         }
     }
-    teks(hdc, &m.judul, rect(78, 48, 300, 22), 16, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    teks_bobot(hdc, &m.artis, rect(78, 70, 300, 18), 12, 500, ABU, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    teks(hdc, &m.judul, rect(78, 48 + dy, 300, 22), 16, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    teks_bobot(hdc, &m.artis, rect(78, 70 + dy, 300, 18), 12, 500, ABU, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     // eq kecil kanan atas area musik
     if m.main {
         for i in 0..4 {
             let fase = ((app.tick / 3 + i as u64 * 2) % 5) as i32;
             let tinggi = 4 + fase * 2;
-            kotak_bulat(hdc, rect(370 + i * 6, 68 - tinggi, 3, tinggi), 1, Some(TEAL), None);
+            kotak_bulat(hdc, rect(370 + i * 6, 68 + dy - tinggi, 3, tinggi), 1, Some(TEAL), None);
         }
     }
 
@@ -1522,31 +1523,31 @@ fn tab_musik(app: &mut App, hdc: HDC) {
         (String::new(), String::new())
     };
     if aktif.is_empty() {
-        teks(hdc, "lirik belum ketemu", rect(20, 92, 372, 18), 12, false, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
+        teks(hdc, "lirik belum ketemu", rect(20, 92 + dy, 372, 18), 12, false, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
     } else {
-        teks(hdc, &aktif, rect(20, 96, 372, 26), 20, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        teks(hdc, &aktif, rect(20, 96 + dy, 372, 26), 20, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         let bawah = if app.data.settings.terjemah_lirik {
             app.terjemah_cache.get(&aktif).cloned().unwrap_or_else(|| berikut.clone())
         } else {
             berikut.clone()
         };
-        teks_bobot(hdc, &bawah, rect(20, 122, 372, 16), 12, 500, ABU, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        teks_bobot(hdc, &bawah, rect(20, 122 + dy, 372, 16), 12, 500, ABU, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
 
     // progres tipis 3px + waktu kecil
-    kotak_bulat(hdc, rect(20, 142, 372, 3), 2, Some(ABU_GELAP), None);
+    kotak_bulat(hdc, rect(20, 142 + dy, 372, 3), 2, Some(ABU_GELAP), None);
     if m.durasi > 0.0 {
         let lebar = ((posisi / m.durasi).clamp(0.0, 1.0) * 372.0) as i32;
         if lebar > 0 {
-            kotak_bulat(hdc, rect(20, 142, lebar.max(3), 3), 2, Some(PUTIH), None);
+            kotak_bulat(hdc, rect(20, 142 + dy, lebar.max(3), 3), 2, Some(PUTIH), None);
         }
     }
-    app.hits.push((rect(16, 134, 380, 14), Aksi::Seek));
-    teks_bobot(hdc, &fmt_waktu(posisi), rect(20, 147, 50, 14), 11, 500, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
-    teks_bobot(hdc, &fmt_waktu(m.durasi), rect(342, 147, 50, 14), 11, 500, ABU_REDUP, DT_RIGHT | DT_SINGLELINE);
+    app.hits.push((rect(16, 134 + dy, 380, 14), Aksi::Seek));
+    teks_bobot(hdc, &fmt_waktu(posisi), rect(20, 147 + dy, 50, 14), 11, 500, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
+    teks_bobot(hdc, &fmt_waktu(m.durasi), rect(342, 147 + dy, 50, 14), 11, 500, ABU_REDUP, DT_RIGHT | DT_SINGLELINE);
 
     // kontrol polos tengah: prev / pause-play / next, tanpa lingkaran
-    let cy = 176;
+    let cy = 176 + dy;
     for (i, aksi) in [Aksi::Prev, Aksi::ToggleMusik, Aksi::Next].iter().enumerate() {
         let cx = 166 + i as i32 * 40;
         let jenis = match i {
