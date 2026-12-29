@@ -171,9 +171,8 @@ fn seek_media(detik: f64) -> bool {
         .and_then(|t| t.StartTime().ok())
         .map(|t| t.Duration)
         .unwrap_or(0);
-    let target = windows::Foundation::TimeSpan {
-        Duration: mulai + (detik * 10_000_000.0) as i64,
-    };
+    // windows crate 0.58: argumennya i64 ticks 100ns, bukan TimeSpan.
+    let target: i64 = mulai + (detik * 10_000_000.0) as i64;
     sesi.TryChangePlaybackPositionAsync(target)
         .and_then(|op| op.get())
         .unwrap_or(false)
