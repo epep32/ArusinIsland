@@ -215,6 +215,26 @@ fn ico_bytes() -> Vec<u8> {
     out
 }
 
+fn cari_rc_exe() -> PathBuf {
+    let mut kandidat: Vec<PathBuf> = Vec::new();
+    for akar in [
+        r"C:\Program Files (x86)\Windows Kits\10\bin",
+        r"C:\Program Files\Windows Kits\10\bin",
+    ] {
+        if let Ok(entri) = std::fs::read_dir(akar) {
+            for e in entri.flatten() {
+                let rc = e.path().join("x64").join("rc.exe");
+                if rc.exists() {
+                    kandidat.push(rc);
+                }
+            }
+        }
+    }
+    // Versi SDK tertinggi = path terbesar secara leksikografis.
+    kandidat.sort();
+    kandidat.pop().unwrap_or_else(|| PathBuf::from("rc.exe"))
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     // Hanya host Windows yang punya rc.exe; target juga harus
@@ -231,7 +251,11 @@ fn main() {
     let rc = out_dir.join("arusin-island.rc");
     std::fs::write(&rc, "1 ICON \"arusin-island.ico\"\n").expect("tulis rc");
     let res = out_dir.join("arusin-island.res");
-    let status = std::process::Command::new("rc.exe")
+    // rc.exe ada di Windows SDK, tapi tidak selalu di PATH
+    // (runner GitHub jalan cargo tanpa VS dev environment),
+    // jadi cari manual di folder Windows Kits.
+    let rc_exe = cari_rc_exe();
+    let status = std::process::Command::new(&rc_exe)
         .arg("/nologo")
         .arg(format!("/fo{}", res.display()))
         .arg(&rc)
@@ -244,7 +268,7 @@ fn main() {
         // Ikon gagal bukan alasan build gagal total; exe tetap
         // jalan dengan ikon default, tapi jangan diam-diam.
         lain => {
-            println!("cargo:warning=rc.exe gagal ({lain:?}), exe tanpa ikon resource");
+            println!("cargo:warning=rc.exe ({}) gagal ({lain:?}), exe tanpa ikon resource", rc_exe.display());
         }
     }
 }
