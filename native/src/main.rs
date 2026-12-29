@@ -39,10 +39,16 @@ const NAMA_TAB: [&str; 9] = [
 fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16)
 }
-const HITAM: COLORREF = COLORREF(0x000a0a0a);
-const PUTIH: COLORREF = COLORREF(0x00f5f5f5);
-const ABU: COLORREF = COLORREF(0x009a9a9a);
-const ABU_GELAP: COLORREF = COLORREF(0x003a3a3a);
+// Palet sama dengan versi WebView: hitam pekat, kartu #1c1c1e,
+// kartu terang #2c2c2e, teks abu bertingkat. COLORREF itu BGR.
+const HITAM: COLORREF = COLORREF(0x00000000);
+const PUTIH: COLORREF = COLORREF(0x00f7f5f5); // #f5f5f7
+const ABU: COLORREF = COLORREF(0x00a6a1a1); // #a1a1a6
+const ABU_TAB: COLORREF = COLORREF(0x00938e8e); // #8e8e93
+const ABU_REDUP: COLORREF = COLORREF(0x00736e6e); // #6e6e73
+const ABU_GELAP: COLORREF = COLORREF(0x002e2c2c); // #2c2c2e
+const KARTU: COLORREF = COLORREF(0x001e1c1c); // #1c1c1e
+const COVER_BG: COLORREF = COLORREF(0x002a2626); // #26262a
 const TEAL: COLORREF = COLORREF(0x00b5c435); // #35c4b5 dibalik BGR
 const MERAH: COLORREF = COLORREF(0x004545e0);
 
@@ -60,6 +66,7 @@ enum Aksi {
     TodoToggle(usize),
     TodoHapus(usize),
     Setting(usize),
+    SettingKat(usize),
     Kecilkan,
     Sembunyi,
     NotifBersihkan,
@@ -81,6 +88,7 @@ struct App {
     ukuran_terpasang: (i32, i32),
     skala: f32,
     hover_tab: Option<usize>,
+    set_kat: usize,
     tanda_terakhir: String,
     media: Arc<Mutex<Media>>,
     lirik: Arc<Mutex<Lirik>>,
@@ -99,19 +107,41 @@ struct App {
     autostart: bool,
 }
 
+// Lebar segmen pill kecil, dipakai bareng buat target lebar dan
+// gambar biar isinya selalu di tengah kayak versi WebView/luna:
+// [titik/eq] [lirik/jam] [sisa fokus] [baterai], gap 10, padding 20.
+fn segmen_notch(app: &App, m: &Media) -> (i32, i32, i32, i32) {
+    let kiri = if m.ada && m.main { 21 } else { 8 };
+    let teks_w = lebar_teks(&teks_notch(app, m), 14, true);
+    let pomo_w = if app.pomo_jalan {
+        lebar_teks(&format!("{:02}:{:02}", app.pomo_sisa / 60, app.pomo_sisa % 60), 13, true)
+    } else {
+        0
+    };
+    let baterai_w = if app.data.settings.tampil_baterai {
+        match app.baterai {
+            Some((persen, _)) => 20 + 4 + lebar_teks(&format!("{persen}%"), 11, true),
+            None => 0,
+        }
+    } else {
+        0
+    };
+    (kiri, teks_w, pomo_w, baterai_w)
+}
+
 fn lebar_notch_target(app: &App) -> i32 {
     let m = app.media.lock().map(|m| m.clone()).unwrap_or_default();
-    let teks = teks_notch(app, &m);
-    let kanan = if app.data.settings.tampil_baterai && app.baterai.is_some() {
-        76
-    } else {
-        16
-    };
-    // 34 = ruang eq/titik kiri sampai awal teks.
-    let lebar = 34 + lebar_teks(&teks, 15, true) + kanan;
+    let (kiri, teks_w, pomo_w, baterai_w) = segmen_notch(app, &m);
+    let mut lebar = 40 + kiri + 10 + teks_w;
+    if pomo_w > 0 {
+        lebar += 10 + pomo_w;
+    }
+    if baterai_w > 0 {
+        lebar += 10 + baterai_w;
+    }
     let layar = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let maks = ((layar as f32 / app.skala.max(0.5)) as i32 - 40).clamp(320, 640);
-    lebar.clamp(210, maks)
+    lebar.clamp(190, maks)
 }
 
 fn teks_notch(app: &App, m: &Media) -> String {
@@ -181,7 +211,7 @@ fn pasang_posisi(app: &mut App, paksa: bool) {
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
         // Sudut atas siku, bawah membulat: gabung rect atas + round rect.
-        let r = ((if app.anim > 0.5 { 18 } else { 16 }) as f32 * app.skala).round() as i32;
+        let r = (((26.0 + 6.0 * app.anim.clamp(0.0, 1.0)) as f32) * app.skala).round() as i32;
         let bulat = CreateRoundRectRgn(0, 0, w + 1, h + 1, r * 2, r * 2);
         let atas = CreateRectRgn(0, 0, w, r);
         let gabung = CreateRectRgn(0, 0, 0, 0);
@@ -224,7 +254,7 @@ fn kotak_bulat(hdc: HDC, r: RECT, radius: i32, isi: Option<COLORREF>, garis: Opt
         };
         let brush_lama = SelectObject(hdc, brush);
         let pen_lama = SelectObject(hdc, pen);
-        let _ = RoundRect(hdc, r.left, r.top, r.right, r.bottom, radius, radius);
+        let _ = RoundRect(hdc, r.left, r.top, r.right, r.bottom, radius * 2, radius * 2);
         SelectObject(hdc, brush_lama);
         SelectObject(hdc, pen_lama);
         if isi.is_some() {
@@ -440,7 +470,7 @@ fn ikon(hdc: HDC, tab: usize, cx: i32, cy: i32, warna: COLORREF) {
 fn gambar_baterai(hdc: HDC, x: i32, cy: i32, persen: u8, cas: bool) {
     // Ring seperti indikator HP user: lingkaran terisi persen,
     // petir di tengah kalau lagi dicas.
-    let r = 9;
+    let r = 10;
     lingkaran(hdc, x, cy, r, None, Some(ABU_GELAP), 2);
     let warna = if persen <= 20 && !cas { MERAH } else { TEAL };
     unsafe {
@@ -469,21 +499,52 @@ fn gambar_baterai(hdc: HDC, x: i32, cy: i32, persen: u8, cas: bool) {
     teks(
         hdc,
         &format!("{persen}%"),
-        rect(x + 12, cy - 8, 32, 16),
-        12,
-        false,
+        rect(x + 14, cy - 8, 34, 16),
+        11,
+        true,
         ABU,
         DT_LEFT | DT_SINGLELINE | DT_VCENTER,
     );
 }
 
 fn tombol(hdc: HDC, r: RECT, label: &str, utama: bool) {
+    let radius = (r.bottom - r.top) / 2;
     if utama {
-        kotak_bulat(hdc, r, 14, Some(PUTIH), None);
+        kotak_bulat(hdc, r, radius, Some(PUTIH), None);
         teks(hdc, label, r, 13, true, HITAM, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     } else {
-        kotak_bulat(hdc, r, 14, None, Some(ABU_GELAP));
-        teks(hdc, label, r, 13, false, PUTIH, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        kotak_bulat(hdc, r, radius, Some(ABU_GELAP), None);
+        teks(hdc, label, r, 13, true, PUTIH, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+    }
+}
+
+// Segitiga isi buat ikon play/prev/next.
+fn poligon(hdc: HDC, titik: &[(i32, i32)], warna: COLORREF) {
+    unsafe {
+        let brush = CreateSolidBrush(warna);
+        let pen = CreatePen(PS_SOLID, 1, warna);
+        let brush_lama = SelectObject(hdc, brush);
+        let pen_lama = SelectObject(hdc, pen);
+        let pts: Vec<POINT> = titik.iter().map(|(x, y)| POINT { x: *x, y: *y }).collect();
+        let _ = Polygon(hdc, &pts);
+        SelectObject(hdc, brush_lama);
+        SelectObject(hdc, pen_lama);
+        let _ = DeleteObject(brush);
+        let _ = DeleteObject(pen);
+    }
+}
+
+// Kotak garis putus-putus buat area shelf.
+fn kotak_putus(hdc: HDC, r: RECT, radius: i32, warna: COLORREF) {
+    unsafe {
+        let brush = HBRUSH(GetStockObject(NULL_BRUSH).0);
+        let pen = CreatePen(PS_DASH, 1, warna);
+        let brush_lama = SelectObject(hdc, brush);
+        let pen_lama = SelectObject(hdc, pen);
+        let _ = RoundRect(hdc, r.left, r.top, r.right, r.bottom, radius * 2, radius * 2);
+        SelectObject(hdc, brush_lama);
+        SelectObject(hdc, pen_lama);
+        let _ = DeleteObject(pen);
     }
 }
 
@@ -500,77 +561,105 @@ fn gambar(app: &mut App, hdc: HDC, w: i32, h: i32) {
 }
 
 fn gambar_notch(app: &mut App, hdc: HDC, w: i32, h: i32) {
+    // Pill kecil gaya luna/WebView: isi di tengah, gap 10.
     let m = app.media.lock().map(|m| m.clone()).unwrap_or_default();
     let cy = h / 2;
-    // eq bars / titik teal kiri
+    let (kiri_w, teks_w, pomo_w, baterai_w) = segmen_notch(app, &m);
+    let mut total = kiri_w + 10 + teks_w;
+    if pomo_w > 0 {
+        total += 10 + pomo_w;
+    }
+    if baterai_w > 0 {
+        total += 10 + baterai_w;
+    }
+    // Kalau lirik kepanjangan buat layar, teksnya yang dipotong.
+    let teks_tampil_w = teks_w.min((w - 40 - (total - teks_w)).max(40));
+    total = total - teks_w + teks_tampil_w;
+    let mut x = (w - total) / 2;
     if m.ada && m.main {
-        for i in 0..3 {
+        // eq 4 bar teal, tumbuh dari bawah
+        for i in 0..4 {
             let fase = ((app.tick / 3 + i as u64 * 2) % 5) as i32;
-            let tinggi = 4 + fase * 2;
-            isi_rect(hdc, rect(14 + i * 5, cy - tinggi / 2, 3, tinggi), TEAL);
+            let tinggi = 4 + fase * 3;
+            kotak_bulat(hdc, rect(x + i * 6, cy + 7 - tinggi, 3, tinggi), 2, Some(TEAL), None);
         }
     } else {
-        lingkaran(hdc, 18, cy, 4, Some(TEAL), None, 1);
+        lingkaran(hdc, x + 4, cy, 4, Some(TEAL), None, 1);
     }
-    let teks_notch = teks_notch(app, &m);
-    let kanan = if app.data.settings.tampil_baterai && app.baterai.is_some() {
-        76
-    } else {
-        16
-    };
+    x += kiri_w + 10;
     teks(
         hdc,
-        &teks_notch,
-        rect(34, 0, w - 34 - kanan, h),
-        15,
+        &teks_notch(app, &m),
+        rect(x, 0, teks_tampil_w, h),
+        14,
         true,
         PUTIH,
         DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
     );
-    if app.data.settings.tampil_baterai {
+    x += teks_tampil_w;
+    if pomo_w > 0 {
+        x += 10;
+        teks(
+            hdc,
+            &format!("{:02}:{:02}", app.pomo_sisa / 60, app.pomo_sisa % 60),
+            rect(x, 0, pomo_w, h),
+            13,
+            true,
+            TEAL,
+            DT_LEFT | DT_SINGLELINE | DT_VCENTER,
+        );
+        x += pomo_w;
+    }
+    if baterai_w > 0 {
         if let Some((persen, cas)) = app.baterai {
-            gambar_baterai(hdc, w - 58, cy, persen, cas);
+            gambar_baterai(hdc, x + 20, cy, persen, cas);
         }
     }
 }
 
 fn gambar_panel(app: &mut App, hdc: HDC) {
+    // Layout sama dengan versi WebView: header sebaris, wadah tab
+    // pill di tengah, konten di bawahnya. Panel 380x230, padding 12.
     let (jam, tanggal, _) = jam_sekarang();
-    // header: jam + tanggal kiri
-    teks(hdc, &jam, rect(14, 6, 76, 20), 16, true, PUTIH, DT_LEFT | DT_SINGLELINE);
-    teks(hdc, &tanggal, rect(14, 26, 86, 14), 11, false, ABU, DT_LEFT | DT_SINGLELINE);
-    // tab ikon tengah (ikon saja sesuai permintaan, label kecil di bawahnya)
-    let mulai_x = 94;
-    for tab in 0..9 {
-        let r = rect(mulai_x + tab as i32 * 25, 6, 24, 26);
-        if tab == app.tab {
-            kotak_bulat(hdc, r, 8, Some(rgb(42, 42, 42)), None);
-        }
-        ikon(hdc, tab, r.left + 12, r.top + 13, if tab == app.tab { PUTIH } else { ABU });
-        app.hits.push((r, Aksi::Tab(tab)));
-    }
-    // label fitur: yang lagi di-hover, kalau tidak ada ya tab aktif.
-    // biar jelas lagi di fitur apa tanpa nama permanen di semua ikon.
-    let label_tab = app.hover_tab.unwrap_or(app.tab);
-    let cx_label = mulai_x + label_tab as i32 * 25 + 12;
-    teks(
-        hdc,
-        NAMA_TAB[label_tab],
-        rect(cx_label - 30, 33, 60, 14),
-        11,
-        true,
-        if app.hover_tab.is_some() && app.hover_tab != Some(app.tab) { ABU } else { TEAL },
-        DT_CENTER | DT_SINGLELINE,
-    );
-    // baterai kanan atas, tidak lagi ketimpa ikon tab
+    teks(hdc, &jam, rect(14, 7, 52, 20), 14, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    teks(hdc, &tanggal, rect(62, 9, 110, 18), 11, false, ABU, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     if app.data.settings.tampil_baterai {
         if let Some((persen, cas)) = app.baterai {
-            gambar_baterai(hdc, LEBAR_PANEL - 48, 18, persen, cas);
+            gambar_baterai(hdc, LEBAR_PANEL - 108, 17, persen, cas);
         }
     }
-    let r_kecil = rect(LEBAR_PANEL - 24, 32, 18, 14);
-    garis(hdc, r_kecil.left + 3, 39, r_kecil.left + 15, 39, ABU, 2);
+    // tombol aksi lingkaran kanan atas: sembunyi + kecilkan
+    let r_sembunyi = rect(LEBAR_PANEL - 52, 6, 22, 22);
+    lingkaran(hdc, r_sembunyi.left + 11, 17, 11, Some(KARTU), None, 1);
+    garis(hdc, r_sembunyi.left + 6, 17, r_sembunyi.left + 16, 17, PUTIH, 2);
+    app.hits.push((r_sembunyi, Aksi::Sembunyi));
+    let r_kecil = rect(LEBAR_PANEL - 24, 6, 22, 22);
+    lingkaran(hdc, r_kecil.left + 11, 17, 11, Some(KARTU), None, 1);
+    garis(hdc, r_kecil.left + 6, 19, r_kecil.left + 11, 14, PUTIH, 2);
+    garis(hdc, r_kecil.left + 11, 14, r_kecil.left + 16, 19, PUTIH, 2);
     app.hits.push((r_kecil, Aksi::Kecilkan));
+
+    // wadah tab pill: 9 tombol 34x26 gap 2 padding 3
+    let wadah_w = 9 * 34 + 8 * 2 + 6;
+    let wadah_x = (LEBAR_PANEL - wadah_w) / 2;
+    kotak_bulat(hdc, rect(wadah_x, 33, wadah_w, 32), 16, Some(KARTU), None);
+    for tab in 0..9 {
+        let r = rect(wadah_x + 3 + tab as i32 * 36, 36, 34, 26);
+        if tab == app.tab {
+            kotak_bulat(hdc, r, 13, Some(PUTIH), None);
+        } else if app.hover_tab == Some(tab) {
+            kotak_bulat(hdc, r, 13, Some(ABU_GELAP), None);
+        }
+        let warna = if tab == app.tab {
+            HITAM
+        } else if app.hover_tab == Some(tab) {
+            PUTIH
+        } else {
+            ABU_TAB
+        };
+        ikon(hdc, tab, r.left + 17, r.top + 13, warna);
+        app.hits.push((r, Aksi::Tab(tab)));
+    }
 
     match app.tab {
         0 => tab_musik(app, hdc),
@@ -583,6 +672,18 @@ fn gambar_panel(app: &mut App, hdc: HDC) {
         7 => tab_notif(app, hdc),
         _ => tab_setting(app, hdc),
     }
+
+    // tooltip nama tab yang di-hover, melayang di bawah wadah pill
+    if let Some(tab) = app.hover_tab {
+        if tab != app.tab {
+            let label = NAMA_TAB[tab];
+            let lw = lebar_teks(label, 11, true) + 16;
+            let cx = wadah_x + 3 + tab as i32 * 36 + 17;
+            let r = rect(cx - lw / 2, 68, lw, 18);
+            kotak_bulat(hdc, r, 9, Some(ABU_GELAP), None);
+            teks(hdc, label, r, 11, true, PUTIH, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        }
+    }
 }
 
 fn media_klon(app: &App) -> Media {
@@ -590,18 +691,18 @@ fn media_klon(app: &App) -> Media {
 }
 
 fn tab_musik(app: &mut App, hdc: HDC) {
+    // Sama dengan WebView: cover 34 + judul/artis, lirik tengah,
+    // progres tipis, kontrol ikon tengah tanpa label.
     let m = media_klon(app);
-    // cover placeholder kotak netral + ikon nada
-    kotak_bulat(hdc, rect(16, 52, 44, 44), 8, Some(rgb(32, 32, 32)), None);
-    ikon(hdc, 0, 38, 74, TEAL);
-    if m.ada && !m.judul.is_empty() {
-        teks(hdc, &m.judul, rect(70, 50, 294, 22), 17, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-        teks(hdc, &m.artis, rect(70, 74, 294, 18), 14, false, ABU, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-    } else {
-        teks(hdc, "tidak ada lagu", rect(70, 58, 294, 20), 15, true, PUTIH, DT_LEFT | DT_SINGLELINE);
-        teks(hdc, "putar lagu di aplikasi musik apa pun", rect(70, 80, 294, 16), 12, false, ABU, DT_LEFT | DT_SINGLELINE);
+    if !m.ada || m.judul.is_empty() {
+        teks(hdc, "ga ada lagu yang lagi diputer", rect(16, 120, 348, 20), 13, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
+        return;
     }
-    // lirik aktif + berikutnya
+    kotak_bulat(hdc, rect(16, 72, 34, 34), 10, Some(COVER_BG), None);
+    ikon(hdc, 0, 33, 89, ABU);
+    teks(hdc, &m.judul, rect(60, 72, 304, 20), 14, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    teks(hdc, &m.artis, rect(60, 90, 304, 16), 12, false, ABU, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+
     let posisi = m.posisi_sekarang();
     let (aktif, berikut) = if let Ok(l) = app.lirik.lock() {
         match l.aktif(posisi) {
@@ -614,55 +715,52 @@ fn tab_musik(app: &mut App, hdc: HDC) {
     } else {
         (String::new(), String::new())
     };
-    if !aktif.is_empty() {
-        teks(hdc, &aktif, rect(16, 104, 348, 24), 17, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-        teks(hdc, &berikut, rect(16, 130, 348, 18), 13, false, ABU, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+    if aktif.is_empty() {
+        teks(hdc, "lirik belum ketemu", rect(16, 122, 348, 18), 12, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
+    } else {
+        teks(hdc, &aktif, rect(20, 110, 340, 38), 16, true, PUTIH, DT_CENTER | DT_WORDBREAK | DT_VCENTER | DT_END_ELLIPSIS);
+        teks(hdc, &berikut, rect(20, 150, 340, 16), 11, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
-    // progres
-    let bar = rect(16, 152, 348, 5);
-    kotak_bulat(hdc, bar, 3, Some(ABU_GELAP), None);
+
+    // progres 3px
+    kotak_bulat(hdc, rect(20, 172, 340, 3), 2, Some(ABU_GELAP), None);
     if m.durasi > 0.0 {
-        let lebar = ((posisi / m.durasi) * 348.0) as i32;
-        kotak_bulat(hdc, rect(16, 152, lebar.max(5), 5), 3, Some(TEAL), None);
+        let lebar = ((posisi / m.durasi).clamp(0.0, 1.0) * 340.0) as i32;
+        if lebar > 0 {
+            kotak_bulat(hdc, rect(20, 172, lebar.max(3), 3), 2, Some(TEAL), None);
+        }
     }
-    app.hits.push((rect(16, 146, 348, 16), Aksi::Seek));
-    teks(hdc, &fmt_waktu(posisi), rect(16, 160, 60, 14), 11, false, ABU, DT_LEFT | DT_SINGLELINE);
-    teks(hdc, &fmt_waktu(m.durasi), rect(304, 160, 60, 14), 11, false, ABU, DT_RIGHT | DT_SINGLELINE);
-    // kontrol
-    let cy = 196;
+    app.hits.push((rect(16, 164, 348, 18), Aksi::Seek));
+    teks(hdc, &fmt_waktu(posisi), rect(20, 178, 50, 13), 10, false, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
+    teks(hdc, &fmt_waktu(m.durasi), rect(310, 178, 50, 13), 10, false, ABU_REDUP, DT_RIGHT | DT_SINGLELINE);
+
+    // kontrol: prev/next lingkaran polos, putar/jeda putih besar
+    let cy = 205;
     for (i, aksi) in [Aksi::Prev, Aksi::ToggleMusik, Aksi::Next].iter().enumerate() {
         let cx = 150 + i as i32 * 40;
         let utama = i == 1;
-        lingkaran(hdc, cx, cy, if utama { 17 } else { 14 }, if utama { Some(PUTIH) } else { None }, if utama { None } else { Some(ABU_GELAP) }, 1);
+        if utama {
+            lingkaran(hdc, cx, cy, 17, Some(PUTIH), None, 1);
+        }
         let warna = if utama { HITAM } else { PUTIH };
         match i {
             0 => {
-                garis(hdc, cx - 4, cy - 6, cx - 4, cy + 6, warna, 2);
-                garis(hdc, cx + 6, cy - 6, cx - 2, cy, warna, 2);
-                garis(hdc, cx - 2, cy, cx + 6, cy + 6, warna, 2);
+                garis(hdc, cx - 7, cy - 7, cx - 7, cy + 7, warna, 2);
+                poligon(hdc, &[(cx + 8, cy - 7), (cx + 8, cy + 7), (cx - 4, cy)], warna);
             }
             1 => {
                 if m.main {
-                    garis(hdc, cx - 4, cy - 6, cx - 4, cy + 6, warna, 3);
-                    garis(hdc, cx + 4, cy - 6, cx + 4, cy + 6, warna, 3);
+                    kotak_bulat(hdc, rect(cx - 6, cy - 7, 4, 14), 1, Some(warna), None);
+                    kotak_bulat(hdc, rect(cx + 2, cy - 7, 4, 14), 1, Some(warna), None);
                 } else {
-                    garis(hdc, cx - 4, cy - 7, cx - 4, cy + 7, warna, 2);
-                    garis(hdc, cx - 4, cy - 7, cx + 7, cy, warna, 2);
-                    garis(hdc, cx + 7, cy, cx - 4, cy + 7, warna, 2);
+                    poligon(hdc, &[(cx - 5, cy - 8), (cx - 5, cy + 8), (cx + 8, cy)], warna);
                 }
             }
             _ => {
-                garis(hdc, cx + 4, cy - 6, cx + 4, cy + 6, warna, 2);
-                garis(hdc, cx - 6, cy - 6, cx + 2, cy, warna, 2);
-                garis(hdc, cx + 2, cy, cx - 6, cy + 6, warna, 2);
+                garis(hdc, cx + 7, cy - 7, cx + 7, cy + 7, warna, 2);
+                poligon(hdc, &[(cx - 8, cy - 7), (cx - 8, cy + 7), (cx + 4, cy)], warna);
             }
         }
-        let label = match i {
-            0 => "sebelum",
-            1 => if m.main { "jeda" } else { "putar" },
-            _ => "berikut",
-        };
-        teks(hdc, label, rect(cx - 30, cy + 18, 60, 13), 10, false, ABU, DT_CENTER | DT_SINGLELINE);
         app.hits.push((rect(cx - 18, cy - 18, 36, 36), *aksi));
     }
 }
@@ -672,32 +770,32 @@ fn tab_lirik(app: &mut App, hdc: HDC) {
     let posisi = m.posisi_sekarang();
     let baris = app.lirik.lock().map(|l| l.baris.clone()).unwrap_or_default();
     if baris.is_empty() {
-        teks(hdc, "lirik belum ketemu", rect(16, 90, 348, 20), 15, true, PUTIH, DT_CENTER | DT_SINGLELINE);
-        teks(hdc, "lirik sinkron diambil dari lrclib", rect(16, 114, 348, 16), 12, false, ABU, DT_CENTER | DT_SINGLELINE);
+        teks(hdc, "lirik belum ada, puter lagu dulu", rect(16, 130, 348, 18), 13, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
         return;
     }
     let aktif = baris.iter().rposition(|(t, _)| *t <= posisi).unwrap_or(0);
     let mulai = aktif.saturating_sub(2);
     for (n, i) in (mulai..baris.len().min(mulai + 6)).enumerate() {
-        let y = 52 + n as i32 * 29;
-        let (ukuran, tebal, warna) = if i == aktif {
-            (19, true, PUTIH)
+        let y = 72 + n as i32 * 25;
+        if i == aktif {
+            kotak_bulat(hdc, rect(24, y, 332, 24), 10, Some(KARTU), None);
+            teks(hdc, &baris[i].1, rect(32, y, 316, 24), 16, true, PUTIH, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         } else {
-            (14, false, ABU)
-        };
-        teks(hdc, &baris[i].1, rect(16, y, 348, 26), ukuran, tebal, warna, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            teks(hdc, &baris[i].1, rect(32, y, 316, 24), 13, true, ABU_REDUP, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        }
     }
 }
 
 fn tab_fokus(app: &mut App, hdc: HDC) {
+    // Ring 82 di tengah kayak WebView, tombol pill di bawahnya.
     let total = (app.data.settings.pomo_menit as u64) * 60;
     let sisa = app.pomo_sisa;
-    let cx = 110;
-    let cy = 132;
-    let r = 52;
-    lingkaran(hdc, cx, cy, r, None, Some(ABU_GELAP), 5);
+    let cx = LEBAR_PANEL / 2;
+    let cy = 116;
+    let r = 41;
+    lingkaran(hdc, cx, cy, r, None, Some(ABU_GELAP), 7);
     unsafe {
-        let pen = CreatePen(PS_SOLID, 5, MERAH);
+        let pen = CreatePen(PS_SOLID, 7, MERAH);
         let lama = SelectObject(hdc, pen);
         let brush_lama = SelectObject(hdc, GetStockObject(NULL_BRUSH));
         let frac = if total > 0 {
@@ -720,86 +818,99 @@ fn tab_fokus(app: &mut App, hdc: HDC) {
     teks(
         hdc,
         &format!("{:02}:{:02}", sisa / 60, sisa % 60),
-        rect(cx - 50, cy - 16, 100, 32),
-        28,
+        rect(cx - 50, cy - 14, 100, 28),
+        21,
         true,
         PUTIH,
         DT_CENTER | DT_SINGLELINE | DT_VCENTER,
     );
-    teks(hdc, "fokus", rect(200, 76, 160, 20), 16, true, PUTIH, DT_LEFT | DT_SINGLELINE);
     teks(
         hdc,
-        &format!("sesi {} menit", app.data.settings.pomo_menit),
-        rect(200, 100, 160, 16),
-        12,
+        &format!("fokus {} menit", app.data.settings.pomo_menit),
+        rect(90, 164, 200, 15),
+        11,
         false,
-        ABU,
-        DT_LEFT | DT_SINGLELINE,
+        ABU_TAB,
+        DT_CENTER | DT_SINGLELINE,
     );
-    let r1 = rect(200, 128, 110, 34);
+    let r1 = rect(cx - 76, 186, 72, 30);
     tombol(hdc, r1, if app.pomo_jalan { "jeda" } else { "mulai" }, true);
     app.hits.push((r1, Aksi::PomoToggle));
-    let r2 = rect(200, 170, 110, 30);
-    tombol(hdc, r2, "ulang", false);
+    let r2 = rect(cx + 4, 186, 72, 30);
+    tombol(hdc, r2, "reset", false);
     app.hits.push((r2, Aksi::PomoReset));
 }
 
 fn tab_minum(app: &mut App, hdc: HDC) {
     let target = app.data.settings.target_minum.max(1);
-    teks(hdc, &format!("{} ml", app.data.minum_ml), rect(16, 60, 220, 36), 30, true, PUTIH, DT_LEFT | DT_SINGLELINE);
-    teks(hdc, &format!("dari target {target} ml hari ini"), rect(16, 100, 300, 16), 12, false, ABU, DT_LEFT | DT_SINGLELINE);
-    kotak_bulat(hdc, rect(16, 126, 348, 8), 4, Some(ABU_GELAP), None);
-    let lebar = ((app.data.minum_ml as f32 / target as f32).min(1.0) * 348.0) as i32;
+    teks(hdc, "minum hari ini", rect(90, 74, 200, 15), 12, false, ABU_TAB, DT_CENTER | DT_SINGLELINE);
+    teks(hdc, &format!("{} ml", app.data.minum_ml), rect(90, 90, 200, 32), 24, true, PUTIH, DT_CENTER | DT_SINGLELINE);
+    kotak_bulat(hdc, rect(60, 128, 260, 8), 4, Some(ABU_GELAP), None);
+    let lebar = ((app.data.minum_ml as f32 / target as f32).min(1.0) * 260.0) as i32;
     if lebar > 0 {
-        kotak_bulat(hdc, rect(16, 126, lebar.max(8), 8), 4, Some(TEAL), None);
+        kotak_bulat(hdc, rect(60, 128, lebar.max(8), 8), 4, Some(TEAL), None);
     }
-    let r1 = rect(16, 152, 130, 36);
-    tombol(hdc, r1, "+ 250 ml", true);
+    teks(
+        hdc,
+        &format!("target {target} ml"),
+        rect(90, 142, 200, 15),
+        12,
+        false,
+        ABU_TAB,
+        DT_CENTER | DT_SINGLELINE,
+    );
+    let r1 = rect(104, 172, 84, 32);
+    tombol(hdc, r1, "+250 ml", true);
     app.hits.push((r1, Aksi::MinumTambah));
-    let r2 = rect(158, 152, 110, 36);
-    tombol(hdc, r2, "ulang", false);
+    let r2 = rect(196, 172, 80, 32);
+    tombol(hdc, r2, "reset", false);
     app.hits.push((r2, Aksi::MinumReset));
 }
 
 fn tab_todo(app: &mut App, hdc: HDC) {
-    if app.data.todos.is_empty() {
-        teks(hdc, "belum ada todo", rect(16, 70, 348, 18), 14, false, ABU, DT_LEFT | DT_SINGLELINE);
-    }
-    for (i, (teks_todo, selesai)) in app.data.todos.iter().take(5).enumerate() {
-        let y = 52 + i as i32 * 28;
-        kotak_bulat(hdc, rect(16, y + 2, 16, 16), 4, None, Some(if *selesai { TEAL } else { ABU }));
-        if *selesai {
-            garis(hdc, 19, y + 10, 23, y + 14, TEAL, 2);
-            garis(hdc, 23, y + 14, 29, y + 5, TEAL, 2);
-        }
-        teks(
-            hdc,
-            &potong(teks_todo, 40),
-            rect(42, y, 290, 20),
-            15,
-            false,
-            if *selesai { ABU } else { PUTIH },
-            DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
-        );
-        teks(hdc, "×", rect(338, y, 24, 20), 16, false, ABU, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
-        app.hits.push((rect(12, y, 320, 24), Aksi::TodoToggle(i)));
-        app.hits.push((rect(334, y, 32, 24), Aksi::TodoHapus(i)));
-    }
-    kotak_bulat(hdc, rect(16, 196, 348, 26), 8, Some(rgb(28, 28, 28)), None);
+    // Form pill di atas, daftar kartu di bawah, kayak WebView.
+    kotak_bulat(hdc, rect(14, 72, 312, 30), 15, Some(KARTU), None);
     let tampil = if app.input.is_empty() {
-        "ketik todo lalu enter".to_string()
+        "tambah tugas, enter...".to_string()
     } else {
         format!("{}▏", app.input)
     };
     teks(
         hdc,
-        &potong(&tampil, 48),
-        rect(24, 196, 332, 26),
-        14,
+        &potong(&tampil, 44),
+        rect(26, 72, 292, 30),
+        13,
         false,
-        if app.input.is_empty() { ABU } else { PUTIH },
+        if app.input.is_empty() { ABU_REDUP } else { PUTIH },
         DT_LEFT | DT_SINGLELINE | DT_VCENTER,
     );
+    lingkaran(hdc, 348, 87, 15, Some(PUTIH), None, 1);
+    garis(hdc, 342, 87, 354, 87, HITAM, 2);
+    garis(hdc, 348, 81, 348, 93, HITAM, 2);
+    if app.data.todos.is_empty() {
+        teks(hdc, "belum ada tugas", rect(16, 140, 348, 18), 13, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
+    }
+    for (i, (teks_todo, selesai)) in app.data.todos.iter().take(4).enumerate() {
+        let y = 108 + i as i32 * 28;
+        kotak_bulat(hdc, rect(14, y, 352, 24), 10, Some(KARTU), None);
+        kotak_bulat(hdc, rect(24, y + 4, 16, 16), 4, None, Some(if *selesai { TEAL } else { ABU_TAB }));
+        if *selesai {
+            garis(hdc, 27, y + 12, 31, y + 16, TEAL, 2);
+            garis(hdc, 31, y + 16, 37, y + 7, TEAL, 2);
+        }
+        teks(
+            hdc,
+            &potong(teks_todo, 40),
+            rect(50, y, 282, 24),
+            13,
+            false,
+            if *selesai { ABU_REDUP } else { PUTIH },
+            DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
+        );
+        teks(hdc, "×", rect(336, y, 24, 24), 15, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        app.hits.push((rect(14, y, 318, 24), Aksi::TodoToggle(i)));
+        app.hits.push((rect(332, y, 34, 24), Aksi::TodoHapus(i)));
+    }
 }
 
 fn berkas_shelf() -> Vec<std::path::PathBuf> {
@@ -810,93 +921,126 @@ fn berkas_shelf() -> Vec<std::path::PathBuf> {
         .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect())
         .unwrap_or_default();
     hasil.sort();
-    hasil.truncate(6);
+    hasil.truncate(4);
     hasil
 }
 
 fn tab_shelf(app: &mut App, hdc: HDC) {
+    kotak_putus(hdc, rect(14, 72, 352, 34), 10, ABU_GELAP);
+    teks(hdc, "file di Downloads/ArusinIsland tampil di sini", rect(14, 72, 352, 34), 12, false, ABU_TAB, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     let berkas = berkas_shelf();
     if berkas.is_empty() {
-        teks(hdc, "shelf kosong", rect(16, 70, 348, 18), 14, true, PUTIH, DT_LEFT | DT_SINGLELINE);
-        teks(hdc, "file di Downloads/ArusinIsland tampil di sini", rect(16, 94, 348, 16), 12, false, ABU, DT_LEFT | DT_SINGLELINE);
-        teks(hdc, "transfer hp belum masuk versi native", rect(16, 114, 348, 16), 12, false, ABU, DT_LEFT | DT_SINGLELINE);
+        teks(hdc, "shelf kosong", rect(16, 140, 348, 18), 13, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
+        teks(hdc, "transfer hp belum masuk versi native", rect(16, 162, 348, 15), 11, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
         return;
     }
     for (i, jalur) in berkas.iter().enumerate() {
-        let y = 52 + i as i32 * 28;
-        ikon(hdc, 6, 26, y + 12, TEAL);
+        let y = 112 + i as i32 * 28;
+        kotak_bulat(hdc, rect(14, y, 352, 24), 10, Some(KARTU), None);
+        ikon(hdc, 6, 30, y + 12, TEAL);
         let nama = jalur.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        teks(hdc, &potong(&nama, 42), rect(44, y, 320, 24), 15, false, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-        app.hits.push((rect(12, y, 356, 26), Aksi::ShelfBuka(i)));
+        teks(hdc, &potong(&nama, 42), rect(48, y, 308, 24), 13, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        app.hits.push((rect(14, y, 352, 24), Aksi::ShelfBuka(i)));
     }
 }
 
 fn tab_catatan(app: &mut App, hdc: HDC) {
-    kotak_bulat(hdc, rect(16, 50, 348, 140), 10, Some(rgb(24, 24, 24)), None);
+    teks(hdc, "catatan cepat", rect(16, 72, 200, 15), 12, false, ABU_TAB, DT_LEFT | DT_SINGLELINE);
+    kotak_bulat(hdc, rect(14, 90, 352, 104), 14, Some(KARTU), None);
     let isi = if app.data.catatan.is_empty() {
-        "ketik catatan cepat di sini".to_string()
+        "tulis di sini, kesimpan sendiri...".to_string()
     } else {
         format!("{}▏", app.data.catatan)
     };
     teks(
         hdc,
         &isi,
-        rect(26, 58, 328, 124),
-        15,
+        rect(30, 100, 320, 86),
+        14,
         false,
-        if app.data.catatan.is_empty() { ABU } else { PUTIH },
+        if app.data.catatan.is_empty() { ABU_REDUP } else { PUTIH },
         DT_LEFT | DT_WORDBREAK,
     );
-    teks(hdc, "tersimpan otomatis di perangkat ini", rect(16, 198, 348, 14), 11, false, ABU, DT_LEFT | DT_SINGLELINE);
+    teks(hdc, "tersimpan otomatis di perangkat ini", rect(16, 202, 348, 14), 11, false, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
 }
 
 fn tab_notif(app: &mut App, hdc: HDC) {
     if app.notif.is_empty() {
-        teks(hdc, "tidak ada notifikasi", rect(16, 80, 348, 18), 14, false, ABU, DT_CENTER | DT_SINGLELINE);
+        teks(hdc, "belum ada notifikasi", rect(16, 130, 348, 18), 13, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
         return;
     }
-    for (i, n) in app.notif.iter().rev().take(5).enumerate() {
-        let y = 54 + i as i32 * 28;
-        lingkaran(hdc, 24, y + 10, 4, Some(TEAL), None, 1);
-        teks(hdc, &potong(n, 44), rect(38, y, 326, 20), 14, false, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    for (i, n) in app.notif.iter().rev().take(4).enumerate() {
+        let y = 72 + i as i32 * 32;
+        kotak_bulat(hdc, rect(14, y, 352, 26), 12, Some(KARTU), None);
+        lingkaran(hdc, 30, y + 13, 4, Some(TEAL), None, 1);
+        teks(hdc, &potong(n, 44), rect(44, y, 312, 26), 13, false, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
-    let r = rect(16, 192, 130, 30);
+    let r = rect(140, 196, 100, 26);
     tombol(hdc, r, "bersihkan", false);
     app.hits.push((r, Aksi::NotifBersihkan));
 }
 
 fn tab_setting(app: &mut App, hdc: HDC) {
-    let s = &app.data.settings;
-    let baris: Vec<(String, bool)> = vec![
-        ("hover membuka panel".into(), s.hover_buka),
-        ("lirik di notch".into(), s.lirik_notch),
-        ("tampil baterai".into(), s.tampil_baterai),
-        ("sembunyi saat fullscreen".into(), s.sembunyi_fullscreen),
-        ("jalan saat windows mulai".into(), app.autostart),
-        (format!("durasi fokus: {} menit", s.pomo_menit), false),
-        (format!("target minum: {} ml", s.target_minum), false),
-    ];
-    for (i, (label, aktif)) in baris.iter().enumerate() {
-        let y = 50 + i as i32 * 25;
-        teks(hdc, label, rect(16, y, 258, 20), 14, false, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    // Sidebar kategori + baris saklar, kayak setting WebView.
+    let kategori = ["General", "Music", "Pomodoro", "Water", "About"];
+    for (i, nama) in kategori.iter().enumerate() {
+        let y = 72 + i as i32 * 26;
+        if i == app.set_kat {
+            kotak_bulat(hdc, rect(14, y, 96, 22), 8, Some(ABU_GELAP), None);
+        }
         teks(
             hdc,
-            if i < 5 { if *aktif { "nyala" } else { "mati" } } else { "ubah" },
-            rect(276, y, 42, 20),
+            nama,
+            rect(22, y, 84, 22),
             11,
-            false,
-            if *aktif { TEAL } else { ABU },
-            DT_RIGHT | DT_SINGLELINE | DT_VCENTER,
+            true,
+            if i == app.set_kat { PUTIH } else { ABU },
+            DT_LEFT | DT_SINGLELINE | DT_VCENTER,
         );
-        if i < 5 {
-            // toggle pill
-            let r = rect(322, y + 1, 40, 20);
-            kotak_bulat(hdc, r, 10, Some(if *aktif { TEAL } else { ABU_GELAP }), None);
-            lingkaran(hdc, if *aktif { 352 } else { 332 }, y + 11, 7, Some(PUTIH), None, 1);
+        app.hits.push((rect(14, y, 96, 22), Aksi::SettingKat(i)));
+    }
+    garis(hdc, 120, 72, 120, 216, KARTU, 1);
+
+    let s = &app.data.settings;
+    // (indeks global setting, label, aktif, saklar?)
+    let baris: Vec<(usize, String, bool, bool)> = match app.set_kat {
+        0 => vec![
+            (0, "hover buat buka".into(), s.hover_buka, true),
+            (4, "mulai bareng windows".into(), app.autostart, true),
+            (2, "tampilkan baterai".into(), s.tampil_baterai, true),
+            (3, "sembunyi saat fullscreen".into(), s.sembunyi_fullscreen, true),
+        ],
+        1 => vec![(1, "lirik di notch".into(), s.lirik_notch, true)],
+        2 => vec![(5, format!("durasi fokus: {} menit", s.pomo_menit), false, false)],
+        3 => vec![(6, format!("target harian: {} ml", s.target_minum), false, false)],
+        _ => Vec::new(),
+    };
+    if app.set_kat == 4 {
+        teks(hdc, "Arusin Island", rect(132, 74, 234, 22), 16, true, PUTIH, DT_LEFT | DT_SINGLELINE);
+        teks(
+            hdc,
+            "notch dynamic island untuk windows, versi native rust + win32 tanpa webview. bagian dari ekosistem arus, terinspirasi konsep luna-land.",
+            rect(132, 102, 232, 72),
+            12,
+            false,
+            ABU_TAB,
+            DT_LEFT | DT_WORDBREAK,
+        );
+        teks(hdc, "versi 0.1.0", rect(132, 182, 234, 15), 11, false, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
+        return;
+    }
+    for (n, (global, label, aktif, saklar)) in baris.iter().enumerate() {
+        let y = 72 + n as i32 * 36;
+        teks(hdc, label, rect(132, y, 178, 26), 13, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        if *saklar {
+            let r = rect(322, y + 2, 40, 23);
+            kotak_bulat(hdc, r, 12, Some(if *aktif { TEAL } else { rgb(58, 58, 60) }), None);
+            lingkaran(hdc, if *aktif { 351 } else { 334 }, y + 13, 8, Some(PUTIH), None, 1);
         } else {
-            teks(hdc, "›", rect(330, y, 32, 20), 18, false, ABU, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+            teks(hdc, "ubah ›", rect(310, y, 56, 26), 12, false, ABU_TAB, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
         }
-        app.hits.push((rect(12, y - 2, 356, 24), Aksi::Setting(i)));
+        garis(hdc, 132, y + 32, 366, y + 32, KARTU, 1);
+        app.hits.push((rect(128, y, 240, 32), Aksi::Setting(*global)));
     }
 }
 
@@ -1024,6 +1168,7 @@ fn tangani_klik(app: &mut App, x: i32, y: i32) {
             }
             simpan(app);
         }
+        Aksi::SettingKat(k) => app.set_kat = k,
         Aksi::Kecilkan => tutup(app),
         Aksi::Sembunyi => sembunyi_tampil(app),
         Aksi::NotifBersihkan => app.notif.clear(),
@@ -1125,11 +1270,11 @@ fn tick(app: &mut App) {
     app.terakhir_tick = sekarang;
 
     // animasi buka/tutup berbasis waktu nyata, bukan langkah per tick:
-    // 340ms penuh, di 16ms per frame jadi sekitar 21 frame mulus.
+    // 380ms penuh, di 16ms per frame jadi sekitar 24 frame mulus.
     let target = if app.terbuka { 1.0 } else { 0.0 };
     let mut bergerak = false;
     if (app.anim - target).abs() > 0.001 {
-        let langkah = dt / 0.34;
+        let langkah = dt / 0.38;
         app.anim = if app.anim < target {
             (app.anim + langkah).min(target)
         } else {
@@ -1302,6 +1447,23 @@ fn menu_tray(app: &mut App) {
 
 // ---------- window proc ----------
 
+
+// Koordinat mouse jendela -> koordinat desain panel 380x230,
+// memperhitungkan skala animasi dan DPI.
+fn mouse_panel(app: &App, lparam: LPARAM) -> (i32, i32) {
+    let mx = (lparam.0 & 0xffff) as i16 as f32 / app.skala;
+    let my = ((lparam.0 >> 16) & 0xffff) as i16 as f32 / app.skala;
+    if app.anim >= 0.55 {
+        let (w, h) = ukuran_logis(app);
+        (
+            (mx * LEBAR_PANEL as f32 / w.max(1) as f32) as i32,
+            (my * TINGGI_PANEL as f32 / h.max(1) as f32) as i32,
+        )
+    } else {
+        (mx as i32, my as i32)
+    }
+}
+
 unsafe extern "system" fn wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -1330,19 +1492,35 @@ unsafe extern "system" fn wnd_proc(
             let mem = CreateCompatibleDC(hdc);
             let bmp = CreateCompatibleBitmap(hdc, fw, fh);
             let bmp_lama = SelectObject(mem, bmp);
-            if (app.skala - 1.0).abs() > 0.01 {
+            // Panel digambar di koordinat desain 380x230 lalu
+            // diskalakan ke ukuran jendela saat animasi, jadi
+            // membesarnya fluid kayak transform scale WebView.
+            // Notch digambar 1:1. Skala DPI tetap dikalikan.
+            let (sx, sy) = if app.anim >= 0.55 {
+                (
+                    app.skala * w as f32 / LEBAR_PANEL as f32,
+                    app.skala * h as f32 / TINGGI_PANEL as f32,
+                )
+            } else {
+                (app.skala, app.skala)
+            };
+            if (sx - 1.0).abs() > 0.01 || (sy - 1.0).abs() > 0.01 {
                 SetGraphicsMode(mem, GM_ADVANCED);
                 let xf = XFORM {
-                    eM11: app.skala,
+                    eM11: sx,
                     eM12: 0.0,
                     eM21: 0.0,
-                    eM22: app.skala,
+                    eM22: sy,
                     eDx: 0.0,
                     eDy: 0.0,
                 };
                 let _ = SetWorldTransform(mem, &xf);
             }
-            gambar(app, mem, w, h);
+            if app.anim >= 0.55 {
+                gambar(app, mem, LEBAR_PANEL, TINGGI_PANEL);
+            } else {
+                gambar(app, mem, w, h);
+            }
             let _ = StretchBlt(hdc, 0, 0, fw, fh, mem, 0, 0, w, h, SRCCOPY);
             SelectObject(mem, bmp_lama);
             let _ = DeleteObject(bmp);
@@ -1360,8 +1538,7 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
-            let mx = ((lparam.0 & 0xffff) as i16 as f32 / app.skala) as i32;
-            let my = (((lparam.0 >> 16) & 0xffff) as i16 as f32 / app.skala) as i32;
+            let (mx, my) = mouse_panel(app, lparam);
             let hover = if app.anim >= 0.55 {
                 app.hits
                     .iter()
@@ -1414,8 +1591,7 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_LBUTTONDOWN => {
-            let x = ((lparam.0 & 0xffff) as i16 as f32 / app.skala) as i32;
-            let y = (((lparam.0 >> 16) & 0xffff) as i16 as f32 / app.skala) as i32;
+            let (x, y) = mouse_panel(app, lparam);
             let _ = SetFocus(hwnd);
             tangani_klik(app, x, y);
             LRESULT(0)
@@ -1523,6 +1699,7 @@ fn main() {
         ukuran_terpasang: (0, 0),
         skala: 1.0,
         hover_tab: None,
+        set_kat: 0,
         tanda_terakhir: String::new(),
         media: media_slot,
         lirik: lirik_slot,

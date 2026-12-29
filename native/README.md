@@ -11,10 +11,15 @@ sendiri dari nol, tidak menyalin kode keduanya.
 
 ## Fitur tahap pertama
 
-- Notch hitam nempel tengah atas layar, sudut atas siku, bawah membulat,
-  selalu di atas, tidak bisa digeser.
-- Hover membuka panel, klik mengunci (pin), keluar area menutup lagi.
-- Animasi buka/tutup dan lebar notch mengikuti lirik.
+- Pill hitam nempel tengah atas layar, sudut atas siku, bawah membulat
+  besar, selalu di atas, tidak bisa digeser. Isi pill di tengah:
+  eq/titik teal, lirik atau jam, sisa fokus, baterai ring.
+- Hover membuka panel 380x230, klik mengunci (pin), keluar area
+  menutup lagi. Panel sama rasa dengan versi WebView: header
+  jam + tanggal sebaris, wadah tab pill ikon dengan tab aktif putih,
+  kartu gelap, tombol pill, setting sidebar kategori.
+- Animasi membesar fluid 380ms sekitar 60fps, lebar pill mengikuti
+  lirik, font Segoe UI tajam di scaling Windows (DPI-aware).
 - Jam + tanggal Indonesia, baterai ring persen dengan petir saat dicas.
 - Lirik sinkron dari SMTC Windows + LRCLIB, kontrol play/pause/next/prev,
   klik bar progres untuk seek.
