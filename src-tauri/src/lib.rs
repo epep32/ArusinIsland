@@ -7,11 +7,13 @@ use tauri::{
 // Ubah ukuran jendela sambil menjaga titik tengah-atas tetap di tempat,
 // jadi pill mengembang ke bawah seperti Dynamic Island, bukan geser miring.
 #[tauri::command]
-fn atur_ukuran(window: Window, lebar: f64, tinggi: f64) -> Result<(), String> {
+fn atur_ukuran(window: Window, lebar: f64, tinggi: f64, monitor: Option<usize>) -> Result<(), String> {
     // Posisi terkunci: selalu tengah atas monitor utama (y=0),
     // jadi notch tidak bisa digeser ke mana pun.
     let skala = window.scale_factor().map_err(|e| e.to_string())?;
-    let tengah_x = match window.primary_monitor().map_err(|e| e.to_string())? {
+    let terpilih = monitor
+        .and_then(|i| window.available_monitors().ok()?.into_iter().nth(i));
+    let tengah_x = match terpilih.or(window.primary_monitor().map_err(|e| e.to_string())?) {
         Some(monitor) => {
             monitor.position().x as f64 / skala + monitor.size().width as f64 / skala / 2.0
         }
@@ -289,6 +291,119 @@ fn autostart_atur(aktif: bool) -> bool {
 }
 
 
+#[tauri::command]
+fn daftar_monitor(window: Window) -> Vec<String> {
+    window
+        .available_monitors()
+        .map(|daftar| {
+            daftar
+                .iter()
+                .map(|m| {
+                    format!(
+                        "{} {}x{}",
+                        m.name().cloned().unwrap_or_else(|| "Monitor".into()),
+                        m.size().width,
+                        m.size().height
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[derive(serde::Serialize)]
+struct Privasi {
+    kamera: bool,
+    mikrofon: bool,
+}
+
+// Privacy dots: aplikasi yang sedang memakai kamera/mikrofon tercatat di
+// CapabilityAccessManager dengan LastUsedTimeStop = 0.
+#[cfg(windows)]
+fn perangkat_aktif(perangkat: &str) -> bool {
+    use std::os::windows::process::CommandExt;
+    let kunci = format!(
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{perangkat}"
+    );
+    let Ok(keluaran) = std::process::Command::new("reg")
+        .args(["query", &kunci, "/s"])
+        .creation_flags(0x0800_0000)
+        .output()
+    else {
+        return false;
+    };
+    let teks = String::from_utf8_lossy(&keluaran.stdout);
+    let mut mulai_aktif = false;
+    for baris in teks.lines() {
+        if baris.contains("LastUsedTimeStart") && !baris.trim_end().ends_with("0x0") {
+            mulai_aktif = true;
+        }
+        if baris.contains("LastUsedTimeStop") && baris.trim_end().ends_with("0x0") && mulai_aktif {
+            return true;
+        }
+        if baris.starts_with("HKEY") {
+            mulai_aktif = false;
+        }
+    }
+    false
+}
+
+#[tauri::command]
+fn privasi() -> Privasi {
+    #[cfg(windows)]
+    {
+        Privasi {
+            kamera: perangkat_aktif("webcam"),
+            mikrofon: perangkat_aktif("microphone"),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Privasi { kamera: false, mikrofon: false }
+    }
+}
+
+#[derive(serde::Serialize)]
+struct Volume {
+    persen: u8,
+    bisu: bool,
+}
+
+// HUD volume lewat Core Audio endpoint bawaan Windows.
+#[cfg(windows)]
+fn baca_volume() -> Option<Volume> {
+    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+    use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+    use windows::Win32::System::Com::{CoCreateInstance, CoIncrementMTAUsage, CLSCTX_ALL};
+    use std::sync::Once;
+    static MTA: Once = Once::new();
+    MTA.call_once(|| unsafe {
+        let _ = CoIncrementMTAUsage();
+    });
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let perangkat = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+        let endpoint: IAudioEndpointVolume = perangkat.Activate(CLSCTX_ALL, None).ok()?;
+        let level = endpoint.GetMasterVolumeLevelScalar().ok()?;
+        let bisu = endpoint.GetMute().ok()?.as_bool();
+        Some(Volume {
+            persen: (level * 100.0).round().clamp(0.0, 100.0) as u8,
+            bisu,
+        })
+    }
+}
+
+#[cfg(not(windows))]
+fn baca_volume() -> Option<Volume> {
+    None
+}
+
+#[tauri::command]
+async fn volume() -> Option<Volume> {
+    tauri::async_runtime::spawn_blocking(baca_volume).await.ok().flatten()
+}
+
 fn tampil_sembunyi(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         if window.is_visible().unwrap_or(false) {
@@ -302,7 +417,7 @@ fn tampil_sembunyi(app: &tauri::AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![atur_ukuran, sembunyi, media_now, media_control, media_seek, baterai, buka_file, autostart_status, autostart_atur])
+        .invoke_handler(tauri::generate_handler![atur_ukuran, sembunyi, media_now, media_control, media_seek, baterai, buka_file, autostart_status, autostart_atur, daftar_monitor, privasi, volume])
         .setup(|app| {
             // Posisikan pill di tengah atas monitor utama.
             if let Some(window) = app.get_webview_window("main") {

@@ -6,12 +6,13 @@ const dengar = window.__TAURI__?.event?.listen;
 const setting = Object.assign(
   { mode: 'minimal', ukuran: 'kecil', warna: '#2dd4bf', opacity: 100, hover: true, autostart: false,
     tampilBaterai: true, tampilLirik: true, tampilEq: true, seekLirik: true,
-    todoSembunyiBeres: false, pomoMenit: 25, pomoDiNotch: true, targetMinum: 2000, shelfKlikBuka: true },
+    todoSembunyiBeres: false, pomoMenit: 25, pomoDiNotch: true, targetMinum: 2000, shelfKlikBuka: true,
+    tampilPrivasi: true, hudVolume: true, cekUpdate: true, monitor: 0 },
   JSON.parse(localStorage.getItem('arusin-island-setting') || '{}'),
 );
 function simpanSetting() { localStorage.setItem('arusin-island-setting', JSON.stringify(setting)); }
 const TINGGI_KECIL = () => setting.ukuran === 'sedang' ? 52 : 44;
-const UKURAN_PANEL = () => setting.ukuran === 'sedang' ? [520, 380] : [440, 340];
+const UKURAN_PANEL = () => setting.ukuran === 'sedang' ? [480, 320] : [400, 280];
 let KECIL = [200, TINGGI_KECIL()];
 let buka = false, anim = null;
 
@@ -48,7 +49,7 @@ function ubahUkuran([w, h], halus = false) {
     const e = halus ? 1 - Math.pow(1 - p, 3) : 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2);
     invoke('atur_ukuran', {
       lebar: Math.round(dari[0] + (w - dari[0]) * e),
-      tinggi: Math.round(dari[1] + (h - dari[1]) * e),
+      tinggi: Math.round(dari[1] + (h - dari[1]) * e), monitor: setting.monitor,
     }).catch(() => {});
     if (p < 1) anim = requestAnimationFrame(langkah);
   };
@@ -89,6 +90,11 @@ async function pollBaterai() {
   try {
     const b = await invoke?.('baterai');
     const teks = b ? `${b.cas ? '⚡' : ''}${b.persen}%` : '';
+    if (b && !b.cas && b.persen <= 20 && !pollBaterai.sudahIngat) {
+      pollBaterai.sudahIngat = true;
+      tambahNotif('Baterai rendah', `${b.persen}%, colok cas`);
+    }
+    if (!b || b.cas || b.persen > 25) pollBaterai.sudahIngat = false;
     for (const id of ['bateraiKecil', 'bateraiPanel']) {
       $(id).textContent = teks;
       $(id).hidden = !b || !setting.tampilBaterai;
@@ -105,6 +111,92 @@ function pilihTab(nama) {
   tombol?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => pilihTab(b.dataset.tab));
+
+// ---- Notifikasi aplikasi sendiri + pengingat update ----
+let notif = JSON.parse(localStorage.getItem('arusin-island-notif') || '[]');
+function tampilNotif() {
+  localStorage.setItem('arusin-island-notif', JSON.stringify(notif.slice(0, 30)));
+  $('notifKosong').hidden = notif.length > 0;
+  $('notifDaftar').innerHTML = '';
+  for (const n of notif.slice(0, 30)) {
+    const li = document.createElement('li');
+    const b = document.createElement('b'); b.textContent = n.judul;
+    const s = document.createElement('span'); s.textContent = n.isi;
+    const w = document.createElement('small'); w.textContent = n.waktu;
+    li.append(b, s, w); $('notifDaftar').append(li);
+  }
+}
+function tambahNotif(judul, isi) {
+  notif.unshift({ judul, isi, waktu: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) });
+  tampilNotif();
+}
+$('notifBersih').onclick = () => { notif = []; tampilNotif(); };
+tampilNotif();
+const BUILD = 16;
+async function cekUpdate() {
+  if (!setting.cekUpdate) return;
+  try {
+    const r = await fetch('https://api.github.com/repos/epep32/ArusinIsland/releases?per_page=1');
+    const [rilis] = r.ok ? await r.json() : [];
+    const buildBaru = +(rilis?.tag_name?.match(/-(\d+)$/)?.[1] || 0);
+    if (buildBaru > BUILD) {
+      const banner = $('updateBanner');
+      banner.hidden = false;
+      banner.innerHTML = '';
+      const teks = document.createElement('span');
+      teks.textContent = `update build ${buildBaru} tersedia`;
+      const tautan = document.createElement('a');
+      tautan.textContent = 'unduh'; tautan.href = rilis.html_url; tautan.target = '_blank';
+      banner.append(teks, tautan);
+      if (!notif.some(n => n.judul === 'Update tersedia' && n.isi.includes(buildBaru))) {
+        tambahNotif('Update tersedia', `build ${buildBaru} sudah rilis`);
+      }
+    }
+  } catch { /* offline, abaikan */ }
+}
+cekUpdate(); setInterval(cekUpdate, 6 * 3600 * 1000);
+
+// ---- Privacy dots + HUD volume (poll ringan, cuma baca status) ----
+async function pollPrivasi() {
+  if (!setting.tampilPrivasi) { $('privasi').hidden = true; return; }
+  try {
+    const p = await invoke?.('privasi');
+    $('dotKamera').hidden = !p?.kamera;
+    $('dotMik').hidden = !p?.mikrofon;
+    $('privasi').hidden = !(p?.kamera || p?.mikrofon);
+  } catch { $('privasi').hidden = true; }
+}
+pollPrivasi(); setInterval(pollPrivasi, 3000);
+let volumeTerakhir = null, timerHud = null;
+async function pollVolume() {
+  if (!setting.hudVolume) return;
+  try {
+    const v = await invoke?.('volume');
+    if (!v) return;
+    const kunci = v.bisu ? -1 : v.persen;
+    if (volumeTerakhir !== null && kunci !== volumeTerakhir) {
+      $('hud').textContent = v.bisu ? '🔇 bisu' : `🔊 ${v.persen}%`;
+      $('hud').hidden = false;
+      clearTimeout(timerHud);
+      timerHud = setTimeout(() => { $('hud').hidden = true; }, 1600);
+    }
+    volumeTerakhir = kunci;
+  } catch { /* bukan Windows */ }
+}
+pollVolume(); setInterval(pollVolume, 700);
+
+// ---- Pilihan monitor ----
+invoke?.('daftar_monitor').then(daftar => {
+  const wadah = $('setMonitor'); wadah.innerHTML = '';
+  (daftar?.length ? daftar : ['Utama']).forEach((nama, i) => {
+    const b = document.createElement('button');
+    b.textContent = String(i + 1); b.title = nama;
+    b.classList.toggle('aktif', setting.monitor === i);
+    b.onclick = () => { setting.monitor = i; simpanSetting(); terapkanSetting();
+      wadah.querySelectorAll('button').forEach((x, j) => x.classList.toggle('aktif', j === i)); };
+    wadah.append(b);
+  });
+}).catch(() => {});
 
 // ---- Catatan ----
 $('catatan').value = localStorage.getItem('arusin-island-catatan') || '';
@@ -125,7 +217,7 @@ $('pomoMulai').onclick = () => {
   jalan = !jalan;
   clearInterval(timer);
   if (jalan) timer = setInterval(() => {
-    if (--sisa <= 0) { sisa = 0; jalan = false; clearInterval(timer); setBuka(true); pilihTab('fokus'); }
+    if (--sisa <= 0) { sisa = 0; jalan = false; clearInterval(timer); tambahNotif('Pomodoro selesai', 'waktunya istirahat'); setBuka(true); pilihTab('fokus'); }
     tampilPomo();
   }, 1000);
   tampilPomo();
@@ -147,7 +239,7 @@ function tampilMinum() {
     ? `target tercapai, ${gelas} gelas`
     : `${gelas} gelas, kurang ${minum.target - minum.ml} ml lagi`;
 }
-$('minumTambah').onclick = () => { minum.ml += 250; tampilMinum(); };
+$('minumTambah').onclick = () => { const sebelum = minum.ml; minum.ml += 250; tampilMinum(); if (sebelum < minum.target && minum.ml >= minum.target) tambahNotif('Target minum tercapai', `${minum.ml} ml hari ini`); };
 $('minumKurang').onclick = () => { minum.ml = Math.max(0, minum.ml - 250); tampilMinum(); };
 $('minumReset').onclick = () => { minum.ml = 0; tampilMinum(); };
 $('targetTambah').onclick = () => { minum.target = Math.min(5000, minum.target + 250); tampilMinum(); };
@@ -380,7 +472,14 @@ function tampilMusik() {
       baris[i].scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
   }
-  $('lirikAktif').textContent = aktif || media.judul;
+  const teksAktif = aktif || media.judul;
+  if ($('lirikAktif').textContent !== teksAktif) {
+    $('lirikAktif').textContent = teksAktif;
+    $('lirikAktif').classList.remove('ganti'); void $('lirikAktif').offsetWidth;
+    $('lirikAktif').classList.add('ganti');
+    $('laguKecil').classList.remove('ganti'); void $('laguKecil').offsetWidth;
+    $('laguKecil').classList.add('ganti');
+  }
   $('lirikBerikut').textContent = berikut;
   const teksNotch = setting.tampilLirik ? (aktif || media.judul) : media.judul;
   $('laguKecil').textContent = teksNotch;

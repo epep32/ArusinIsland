@@ -16,6 +16,8 @@
     <span id="eq"><i></i><i></i><i></i><i></i></span>
     <span id="pomoKecil" hidden></span>
     <span id="bateraiKecil" hidden></span>
+    <span id="privasi" hidden><i id="dotKamera" title="Kamera aktif"></i><i id="dotMik" title="Mikrofon aktif"></i></span>
+    <span id="hud" hidden></span>
   </div>
   <div id="panel">
     <div id="kepala">
@@ -37,6 +39,7 @@
       <button data-tab="todo">Todo</button>
       <button data-tab="shelf">Shelf</button>
       <button data-tab="catatan">Catatan</button>
+      <button data-tab="notif">Notif</button>
       <button data-tab="setting">Setting</button>
     </nav>
     <section id="tab-musik" class="tab aktif">
@@ -107,6 +110,12 @@
       <small>Catatan cepat</small>
       <textarea id="catatan" placeholder="tulis di sini, kesimpan sendiri..."></textarea>
     </section>
+    <section id="tab-notif" class="tab">
+      <div id="updateBanner" hidden></div>
+      <ul id="notifDaftar"></ul>
+      <div id="notifKosong">belum ada notifikasi</div>
+      <div class="barisTombol"><button class="ghost tombolKecil" id="notifBersih">Bersihkan</button></div>
+    </section>
     <section id="tab-setting" class="tab">
       <div id="setLayout">
         <nav id="setSidebar">
@@ -126,6 +135,9 @@
             <div class="setBaris"><span>Mulai bareng Windows</span><button class="saklar" id="setAutostart" role="switch"></button></div>
             <div class="setBaris"><span>Mode mascot</span><button class="saklar" data-set="mascot" role="switch"></button></div>
             <div class="setBaris"><span>Tampilkan baterai</span><button class="saklar" data-set="tampilBaterai" role="switch"></button></div>
+            <div class="setBaris"><span>Privacy dots</span><button class="saklar" data-set="tampilPrivasi" role="switch"></button></div>
+            <div class="setBaris"><span>HUD volume</span><button class="saklar" data-set="hudVolume" role="switch"></button></div>
+            <div class="setBaris"><span>Cek update</span><button class="saklar" data-set="cekUpdate" role="switch"></button></div>
           </div>
           <div class="kat" id="kat-display">
             <div class="setBaris"><span>Ukuran panel</span>
@@ -135,6 +147,7 @@
               </div>
             </div>
             <div class="setBaris"><span>Opacity</span><input type="range" id="setOpacity" min="55" max="100" step="5"></div>
+            <div class="setBaris"><span>Monitor</span><div class="seg" id="setMonitor"></div></div>
           </div>
           <div class="kat" id="kat-appearance">
             <div class="setBaris"><span>Mode</span>

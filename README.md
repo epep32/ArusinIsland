@@ -24,6 +24,14 @@ dengan Tauri v2 + Rust, bukan salinan keduanya.
 - Animasi ukuran halus, titik tengah-atas jadi jangkar.
 - Posisi terkunci di tengah atas layar, tidak bisa digeser. Arahkan kursor ke notch (tengah atas) atau klik untuk membuka panel.
 - Indikator baterai (persen + tanda cas) di notch dan panel.
+- Tab Notif: notifikasi aplikasi sendiri (pomodoro selesai, target
+  minum tercapai, baterai rendah) plus banner pengingat update dari
+  rilis GitHub terbaru.
+- Privacy dots kamera/mikrofon aktif, HUD volume saat volume berubah,
+  dan pilihan monitor di Setting (Display).
+- Animasi spring buka/tutup, lirik fade/slide, eq bars dan mascot
+  berkedip, semua CSS transform/opacity saja biar hemat RAM, dan
+  menghormati prefers-reduced-motion.
 - Tray icon: klik kiri tampil/sembunyi, menu kanan tampil/sembunyi,
   ganti mode Minimal/Mascot, buka Setting, dan keluar.
 - Lirik sinkron: membaca lagu yang sedang diputar dari sesi media
@@ -35,8 +43,11 @@ dengan Tauri v2 + Rust, bukan salinan keduanya.
 
 ## Belum ada (tahap berikutnya)
 
-- Transfer file dari HP secara offline.
-- Voice type (whisper), HUD sistem, MCP bridge.
+- Transfer file dari HP secara offline (butuh server lokal + aplikasi
+  HP, terlalu besar buat sekarang).
+- Voice type (whisper lokal butuh model ratusan MB) dan MCP bridge.
+- HUD kecerahan dan audio output switcher (API Windows-nya tidak
+  resmi/rumit, rawan gagal).
 
 ## Build
 
