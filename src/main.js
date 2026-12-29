@@ -60,19 +60,10 @@ function setBuka(nilai) {
   ubahUkuran(buka ? UKURAN_PANEL() : KECIL);
 }
 
-// ---- Buka/tutup: klik, drag, hover ----
-let tekan = null, timerHover = null, tahanHover = false;
-$('kecil').addEventListener('pointerdown', e => { tekan = [e.screenX, e.screenY]; });
-$('kecil').addEventListener('pointermove', e => {
-  if (tekan && Math.hypot(e.screenX - tekan[0], e.screenY - tekan[1]) > 6) {
-    tekan = null;
-    invoke?.('mulai_drag').catch(() => {});
-  }
-});
-$('kecil').addEventListener('pointerup', () => { if (tekan) { tekan = null; setBuka(true); } });
-$('kepala').addEventListener('pointerdown', e => {
-  if (!e.target.closest('button')) invoke?.('mulai_drag').catch(() => {});
-});
+// ---- Buka/tutup: klik + hover. Posisi terkunci tengah atas layar,
+// notch tidak bisa digeser/digerakkan dengan klik-drag. ----
+let timerHover = null, tahanHover = false;
+$('kecil').addEventListener('click', () => setBuka(!buka));
 $('tutupPanel').onclick = () => { tahanHover = true; setBuka(false); };
 $('sembunyi').onclick = () => invoke?.('sembunyi').catch(() => {});
 $('island').addEventListener('mouseenter', () => {

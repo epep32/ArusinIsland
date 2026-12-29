@@ -22,7 +22,7 @@ dengan Tauri v2 + Rust, bukan salinan keduanya.
   bars, seek, durasi pomodoro, target minum, warna aksen, opacity,
   ukuran panel). Semua tersimpan lokal dan langsung berlaku.
 - Animasi ukuran halus, titik tengah-atas jadi jangkar.
-- Drag pill atau kepala panel untuk menggeser posisi.
+- Posisi terkunci di tengah atas layar, tidak bisa digeser. Arahkan kursor ke notch (tengah atas) atau klik untuk membuka panel.
 - Indikator baterai (persen + tanda cas) di notch dan panel.
 - Tray icon: klik kiri tampil/sembunyi, menu kanan tampil/sembunyi,
   ganti mode Minimal/Mascot, buka Setting, dan keluar.

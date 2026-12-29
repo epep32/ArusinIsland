@@ -8,24 +8,25 @@ use tauri::{
 // jadi pill mengembang ke bawah seperti Dynamic Island, bukan geser miring.
 #[tauri::command]
 fn atur_ukuran(window: Window, lebar: f64, tinggi: f64) -> Result<(), String> {
+    // Posisi terkunci: selalu tengah atas monitor utama (y=0),
+    // jadi notch tidak bisa digeser ke mana pun.
     let skala = window.scale_factor().map_err(|e| e.to_string())?;
-    let pos = window.outer_position().map_err(|e| e.to_string())?;
-    let lama = window.outer_size().map_err(|e| e.to_string())?;
-    let tengah_x = pos.x as f64 / skala + lama.width as f64 / skala / 2.0;
+    let tengah_x = match window.primary_monitor().map_err(|e| e.to_string())? {
+        Some(monitor) => {
+            monitor.position().x as f64 / skala + monitor.size().width as f64 / skala / 2.0
+        }
+        None => {
+            let pos = window.outer_position().map_err(|e| e.to_string())?;
+            let lama = window.outer_size().map_err(|e| e.to_string())?;
+            pos.x as f64 / skala + lama.width as f64 / skala / 2.0
+        }
+    };
     window
         .set_size(LogicalSize::new(lebar, tinggi))
         .map_err(|e| e.to_string())?;
     window
-        .set_position(LogicalPosition::new(
-            tengah_x - lebar / 2.0,
-            pos.y as f64 / skala,
-        ))
+        .set_position(LogicalPosition::new(tengah_x - lebar / 2.0, 0.0))
         .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn mulai_drag(window: Window) -> Result<(), String> {
-    window.start_dragging().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -302,7 +303,7 @@ fn tampil_sembunyi(app: &tauri::AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![atur_ukuran, mulai_drag, sembunyi, media_now, media_control, media_seek, baterai, buka_file, autostart_status, autostart_atur])
+        .invoke_handler(tauri::generate_handler![atur_ukuran, sembunyi, media_now, media_control, media_seek, baterai, buka_file, autostart_status, autostart_atur])
         .setup(|app| {
             // Posisikan pill di tengah atas monitor utama.
             if let Some(window) = app.get_webview_window("main") {
