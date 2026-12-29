@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arusin Island</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="island">
+  <div id="kecil">
+    <span class="titik"></span>
+    <span id="jamKecil">--:--</span>
+    <span id="pomoKecil" hidden></span>
+  </div>
+  <div id="panel">
+    <div id="kepala">
+      <div>
+        <div id="jamBesar">--:--</div>
+        <div id="tanggal"></div>
+      </div>
+      <div class="aksi">
+        <button id="sembunyi" title="Sembunyikan (muncul lagi dari tray)">—</button>
+        <button id="tutupPanel" title="Kecilkan">⌃</button>
+      </div>
+    </div>
+    <div class="baris">
+      <div class="kotak">
+        <small>Pomodoro</small>
+        <b id="pomo">25:00</b>
+        <div>
+          <button id="pomoMulai">Mulai</button>
+          <button id="pomoReset" class="ghost">Reset</button>
+        </div>
+      </div>
+      <div class="kotak catatan">
+        <small>Catatan cepat</small>
+        <textarea id="catatan" placeholder="tulis di sini, kesimpan sendiri..."></textarea>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="main.js"></script>
+</body>
+</html>

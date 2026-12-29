@@ -1,0 +1,1 @@
+{"description":"Arusin Island — pill Dynamic Island untuk Windows (Tauri v2 + Rust), bagian dari ekosistem Arus.","devDependencies":{"@tauri-apps/cli":"^2"},"name":"arusin-island","private":true,"scripts":{"build":"tauri build","dev":"tauri dev","tauri":"tauri"},"version":"0.1.0"}
