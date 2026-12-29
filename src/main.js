@@ -45,7 +45,7 @@ function jam() {
   const d = new Date(), hh = String(d.getHours()).padStart(2, '0'), mm = String(d.getMinutes()).padStart(2, '0');
   $('jamKecil').textContent = `${hh}:${mm}`;
   $('jamBesar').textContent = `${hh}:${mm}`;
-  $('tanggal').textContent = d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('tanggal').textContent = d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short' });
 }
 jam(); setInterval(jam, 1000);
 
