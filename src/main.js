@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const invoke = window.__TAURI__?.core?.invoke;
-let KECIL = [200, 44]; const BESAR = [360, 300];
+let KECIL = [200, 44]; const BESAR = [360, 240];
 let buka = false, anim = null;
 
 // Animasi ukuran jendela dari Rust supaya tengah-atas tetap jadi jangkar,

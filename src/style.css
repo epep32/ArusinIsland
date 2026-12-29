@@ -15,7 +15,7 @@ body.main #eq i:nth-child(2){animation-delay:.18s}
 body.main #eq i:nth-child(3){animation-delay:.36s}
 body.main #eq i:nth-child(4){animation-delay:.09s}
 @keyframes eq{from{height:4px}to{height:14px}}
-#panel{display:none;padding:12px 16px 16px;height:100%;opacity:0;transform:translateY(-8px);transition:opacity .3s ease .05s,transform .4s cubic-bezier(.32,1.3,.4,1)}
+#panel{display:none;padding:10px 16px 12px;height:100%;opacity:0;transform:translateY(-8px);transition:opacity .3s ease .05s,transform .4s cubic-bezier(.32,1.3,.4,1)}
 body.buka #panel{display:block;opacity:1;transform:none}
 #kepala{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:grab}
 .waktu{display:flex;flex-direction:column;line-height:1.15;min-width:58px}
@@ -27,28 +27,28 @@ body.buka #panel{display:block;opacity:1;transform:none}
 .aksi{display:flex}
 .aksi button{background:#1c1c1e;color:#fff;border:0;border-radius:50%;width:26px;height:26px;cursor:pointer;margin-left:5px;font-size:12px;transition:background .2s}
 .aksi button:hover{background:#2c2c2e}
-.tab{display:none;margin-top:10px}
+.tab{display:none;margin-top:8px}
 .tab.aktif{display:block;animation:masuk .3s ease}
 @keyframes masuk{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 #tab-musik{text-align:center}
-#musikKosong{color:#636366;padding:38px 0;font-size:13px}
+#musikKosong{color:#636366;padding:24px 0;font-size:13px}
 #judulLagu{font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #artisLagu{color:#8e8e93;font-size:12px;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#lirikAktif{font-size:16px;font-weight:700;line-height:1.3;letter-spacing:-.01em;min-height:42px;display:flex;align-items:center;justify-content:center;margin-top:8px;padding:0 4px}
+#lirikAktif{font-size:16px;font-weight:700;line-height:1.25;letter-spacing:-.01em;min-height:40px;display:flex;align-items:center;justify-content:center;margin-top:6px;padding:0 4px}
 #lirikBerikut{color:#636366;font-size:12px;min-height:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#progres{height:4px;border-radius:99px;background:#2c2c2e;margin:10px 4px 2px;overflow:hidden}
+#progres{height:4px;border-radius:99px;background:#2c2c2e;margin:8px 4px 2px;overflow:hidden}
 #progres i{display:block;height:100%;width:0;border-radius:99px;background:#fff;transition:width .3s linear}
-#kontrolMusik{margin-top:6px;display:flex;justify-content:center;align-items:center;gap:10px}
+#kontrolMusik{margin-top:4px;display:flex;justify-content:center;align-items:center;gap:10px}
 #kontrolMusik button{background:none;color:#fff;border:0;border-radius:50%;width:36px;height:36px;cursor:pointer;font-size:15px;transition:background .2s,transform .15s}
 #kontrolMusik button:hover{background:#1c1c1e}
 #kontrolMusik button:active{transform:scale(.92)}
 #kontrolMusik #musikToggle{background:#fff;color:#000;width:44px;height:44px;font-size:17px}
 #kontrolMusik button:disabled{opacity:.3;cursor:default}
-#tab-fokus{text-align:center;padding-top:4px}
+#tab-fokus{text-align:center;padding-top:2px}
 #tab-fokus small,#tab-catatan small{color:#8e8e93;display:block;font-size:12px}
-#pomo{font-size:48px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;display:block;margin:2px 0 10px}
+#pomo{font-size:40px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;display:block;margin:0 0 8px}
 #tab-fokus button{background:#2dd4bf;color:#04211d;border:0;border-radius:99px;padding:7px 20px;cursor:pointer;font-weight:650;font:inherit;transition:filter .2s}
 #tab-fokus button:hover{filter:brightness(1.1)}
 #tab-fokus button.ghost{background:#2c2c2e;color:#fff;margin-left:8px}
-textarea{width:100%;height:165px;margin-top:6px;background:#1c1c1e;border:0;border-radius:20px;padding:14px 16px;outline:0;resize:none;color:#fff;font:inherit;user-select:text}
+textarea{width:100%;height:105px;margin-top:6px;background:#1c1c1e;border:0;border-radius:20px;padding:14px 16px;outline:0;resize:none;color:#fff;font:inherit;user-select:text}
 textarea::placeholder{color:#48484a}
