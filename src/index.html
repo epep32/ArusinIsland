@@ -10,10 +10,12 @@
 <div id="island">
   <div id="kecil">
     <span class="titik"></span>
+    <span id="mascot" hidden><i class="mata"></i><i class="mata"></i></span>
     <span id="jamKecil">--:--</span>
     <span id="laguKecil" hidden></span>
     <span id="eq"><i></i><i></i><i></i><i></i></span>
     <span id="pomoKecil" hidden></span>
+    <span id="bateraiKecil" hidden></span>
   </div>
   <div id="panel">
     <div id="kepala">
@@ -21,20 +23,31 @@
         <span id="jamBesar">--:--</span>
         <span id="tanggal"></span>
       </div>
-      <nav id="tabs">
-        <button data-tab="musik" class="aktif">Musik</button>
-        <button data-tab="fokus">Fokus</button>
-        <button data-tab="catatan">Catatan</button>
-      </nav>
+      <span id="bateraiPanel" hidden></span>
       <div class="aksi">
         <button id="sembunyi" title="Sembunyikan (muncul lagi dari tray)">—</button>
         <button id="tutupPanel" title="Kecilkan">⌃</button>
       </div>
     </div>
+    <nav id="tabs">
+      <button data-tab="musik" class="aktif">Musik</button>
+      <button data-tab="lirik">Lirik</button>
+      <button data-tab="fokus">Fokus</button>
+      <button data-tab="minum">Minum</button>
+      <button data-tab="todo">Todo</button>
+      <button data-tab="shelf">Shelf</button>
+      <button data-tab="catatan">Catatan</button>
+      <button data-tab="setting">Setting</button>
+    </nav>
     <section id="tab-musik" class="tab aktif">
       <div id="musik" hidden>
-        <div id="judulLagu"></div>
-        <div id="artisLagu"></div>
+        <div id="laguKepala">
+          <div id="coverLagu">♪</div>
+          <div id="laguInfo">
+            <div id="judulLagu"></div>
+            <div id="artisLagu"></div>
+          </div>
+        </div>
         <div id="lirikAktif"></div>
         <div id="lirikBerikut"></div>
         <div id="progres"><i id="progresIsi"></i></div>
@@ -46,17 +59,138 @@
       </div>
       <div id="musikKosong">ga ada lagu yang lagi diputer</div>
     </section>
+    <section id="tab-lirik" class="tab">
+      <div id="daftarLirik"></div>
+      <div id="lirikKosong">lirik belum ada, puter lagu dulu</div>
+    </section>
     <section id="tab-fokus" class="tab">
-      <small>Pomodoro</small>
-      <b id="pomo">25:00</b>
+      <div id="pomoRing">
+        <svg viewBox="0 0 120 120"><circle class="ringBg" cx="60" cy="60" r="54"/><circle id="ringIsi" cx="60" cy="60" r="54"/></svg>
+        <b id="pomo">25:00</b>
+      </div>
       <div>
         <button id="pomoMulai">Mulai</button>
         <button id="pomoReset" class="ghost">Reset</button>
       </div>
     </section>
+    <section id="tab-minum" class="tab">
+      <small>Minum hari ini</small>
+      <b id="minumTotal">0 ml</b>
+      <div id="minumBar"><i id="minumIsi"></i></div>
+      <div id="minumInfo"></div>
+      <div class="barisTombol">
+        <button id="minumTambah">+250 ml</button>
+        <button id="minumKurang" class="ghost">−250</button>
+        <button id="minumReset" class="ghost">Reset</button>
+      </div>
+      <div class="barisTombol kecil">
+        <span>Target</span>
+        <button id="targetKurang" class="ghost">−</button>
+        <span id="minumTarget">2000 ml</span>
+        <button id="targetTambah" class="ghost">+</button>
+      </div>
+    </section>
+    <section id="tab-todo" class="tab">
+      <form id="todoForm">
+        <input id="todoInput" placeholder="tambah tugas, enter..." autocomplete="off">
+        <button type="submit">+</button>
+      </form>
+      <ul id="todoDaftar"></ul>
+      <div id="todoKosong">belum ada tugas</div>
+    </section>
+    <section id="tab-shelf" class="tab">
+      <div id="shelfDrop">seret file ke sini buat dititip</div>
+      <ul id="shelfDaftar"></ul>
+      <div id="shelfKosong">shelf kosong</div>
+    </section>
     <section id="tab-catatan" class="tab">
       <small>Catatan cepat</small>
       <textarea id="catatan" placeholder="tulis di sini, kesimpan sendiri..."></textarea>
+    </section>
+    <section id="tab-setting" class="tab">
+      <div id="setLayout">
+        <nav id="setSidebar">
+          <button data-kat="general" class="aktif">General</button>
+          <button data-kat="display">Display</button>
+          <button data-kat="appearance">Appearance</button>
+          <button data-kat="music">Music and lyrics</button>
+          <button data-kat="todo">To-do</button>
+          <button data-kat="pomodoro">Pomodoro</button>
+          <button data-kat="water">Water</button>
+          <button data-kat="shelf">Shelf</button>
+          <button data-kat="about" class="bawah">About</button>
+        </nav>
+        <div id="setIsi">
+          <div class="kat aktif" id="kat-general">
+            <div class="setBaris"><span>Hover buat buka</span><button class="saklar" data-set="hover" role="switch"></button></div>
+            <div class="setBaris"><span>Mulai bareng Windows</span><button class="saklar" id="setAutostart" role="switch"></button></div>
+            <div class="setBaris"><span>Mode mascot</span><button class="saklar" data-set="mascot" role="switch"></button></div>
+            <div class="setBaris"><span>Tampilkan baterai</span><button class="saklar" data-set="tampilBaterai" role="switch"></button></div>
+          </div>
+          <div class="kat" id="kat-display">
+            <div class="setBaris"><span>Ukuran panel</span>
+              <div class="seg" data-set="ukuran">
+                <button data-nilai="kecil">Kecil</button>
+                <button data-nilai="sedang">Sedang</button>
+              </div>
+            </div>
+            <div class="setBaris"><span>Opacity</span><input type="range" id="setOpacity" min="55" max="100" step="5"></div>
+          </div>
+          <div class="kat" id="kat-appearance">
+            <div class="setBaris"><span>Mode</span>
+              <div class="seg" data-set="mode">
+                <button data-nilai="minimal">Minimal</button>
+                <button data-nilai="mascot">Mascot</button>
+              </div>
+            </div>
+            <div class="setBaris"><span>Warna aksen</span>
+              <div class="seg warna" data-set="warna">
+                <button data-nilai="#2dd4bf" style="--c:#2dd4bf" title="Teal"></button>
+                <button data-nilai="#38bdf8" style="--c:#38bdf8" title="Biru"></button>
+                <button data-nilai="#a78bfa" style="--c:#a78bfa" title="Ungu"></button>
+                <button data-nilai="#fb923c" style="--c:#fb923c" title="Oranye"></button>
+                <button data-nilai="#ff453a" style="--c:#ff453a" title="Merah"></button>
+              </div>
+            </div>
+          </div>
+          <div class="kat" id="kat-music">
+            <div class="setBaris"><span>Lirik di notch</span><button class="saklar" data-set="tampilLirik" role="switch"></button></div>
+            <div class="setBaris"><span>Animasi eq bars</span><button class="saklar" data-set="tampilEq" role="switch"></button></div>
+            <div class="setBaris"><span>Klik lirik buat seek</span><button class="saklar" data-set="seekLirik" role="switch"></button></div>
+          </div>
+          <div class="kat" id="kat-todo">
+            <div class="setBaris"><span>Sembunyikan yang beres</span><button class="saklar" data-set="todoSembunyiBeres" role="switch"></button></div>
+          </div>
+          <div class="kat" id="kat-pomodoro">
+            <div class="setBaris"><span>Durasi fokus</span>
+              <div class="seg" data-set="pomoMenit">
+                <button data-nilai="15">15m</button>
+                <button data-nilai="25">25m</button>
+                <button data-nilai="45">45m</button>
+              </div>
+            </div>
+            <div class="setBaris"><span>Sisa waktu di notch</span><button class="saklar" data-set="pomoDiNotch" role="switch"></button></div>
+          </div>
+          <div class="kat" id="kat-water">
+            <div class="setBaris"><span>Target harian</span>
+              <div class="seg" data-set="targetMinum">
+                <button data-nilai="1500">1,5L</button>
+                <button data-nilai="2000">2L</button>
+                <button data-nilai="2500">2,5L</button>
+              </div>
+            </div>
+          </div>
+          <div class="kat" id="kat-shelf">
+            <div class="setBaris"><span>Klik file buat buka</span><button class="saklar" data-set="shelfKlikBuka" role="switch"></button></div>
+            <div class="setBaris"><span>Kosongkan shelf</span><button class="tombolKecil" id="shelfBersih">Bersihkan</button></div>
+          </div>
+          <div class="kat" id="kat-about">
+            <p class="aboutJudul">Arusin Island</p>
+            <p class="aboutTeks">Notch Dynamic Island untuk Windows, bagian dari ekosistem Arus. Kode ditulis sendiri dari nol dengan Tauri v2 + Rust, terinspirasi konsep luna-land dan Nusa Notch.</p>
+            <p class="aboutTeks">Versi 0.1.0</p>
+          </div>
+        </div>
+      </div>
     </section>
   </div>
 </div>

@@ -1,7 +1,7 @@
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    LogicalPosition, LogicalSize, Manager, Window,
+    Emitter, LogicalPosition, LogicalSize, Manager, Window,
 };
 
 // Ubah ukuran jendela sambil menjaga titik tengah-atas tetap di tempat,
@@ -44,6 +44,7 @@ struct MediaInfo {
     bisa_toggle: bool,
     bisa_next: bool,
     bisa_prev: bool,
+    bisa_seek: bool,
 }
 
 #[cfg(windows)]
@@ -115,6 +116,10 @@ fn baca_media() -> Option<MediaInfo> {
             .as_ref()
             .and_then(|k| k.IsPreviousEnabled().ok())
             .unwrap_or(false),
+        bisa_seek: kontrol
+            .as_ref()
+            .and_then(|k| k.IsPlaybackPositionEnabled().ok())
+            .unwrap_or(false),
     })
 }
 
@@ -155,6 +160,134 @@ async fn media_control(aksi: String) -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(windows)]
+fn seek_media(detik: f64) -> bool {
+    let Some(sesi) = sesi_media() else { return false };
+    // Posisi SMTC dihitung dari StartTime timeline, satuan 100ns.
+    let mulai = sesi
+        .GetTimelineProperties()
+        .ok()
+        .and_then(|t| t.StartTime().ok())
+        .map(|t| t.Duration)
+        .unwrap_or(0);
+    let target = windows::Foundation::TimeSpan {
+        Duration: mulai + (detik * 10_000_000.0) as i64,
+    };
+    sesi.TryChangePlaybackPositionAsync(target)
+        .and_then(|op| op.get())
+        .unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+fn seek_media(_detik: f64) -> bool {
+    false
+}
+
+#[tauri::command]
+async fn media_seek(detik: f64) -> bool {
+    tauri::async_runtime::spawn_blocking(move || seek_media(detik))
+        .await
+        .unwrap_or(false)
+}
+
+#[derive(serde::Serialize)]
+struct Baterai {
+    persen: u8,
+    cas: bool,
+}
+
+#[cfg(windows)]
+fn baca_baterai() -> Option<Baterai> {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut status = SYSTEM_POWER_STATUS::default();
+    unsafe { GetSystemPowerStatus(&mut status).ok()? };
+    // 255 = tidak diketahui (PC tanpa baterai), 128 = tidak ada baterai.
+    if status.BatteryLifePercent > 100 || status.BatteryFlag == 128 {
+        return None;
+    }
+    Some(Baterai {
+        persen: status.BatteryLifePercent,
+        cas: status.ACLineStatus == 1,
+    })
+}
+
+#[cfg(not(windows))]
+fn baca_baterai() -> Option<Baterai> {
+    None
+}
+
+#[tauri::command]
+fn baterai() -> Option<Baterai> {
+    baca_baterai()
+}
+
+#[tauri::command]
+fn buka_file(jalur: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer")
+            .arg(&jalur)
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = jalur;
+    }
+    Ok(())
+}
+
+// Autostart lewat registry HKCU Run, pakai reg.exe bawaan Windows
+// supaya tidak perlu plugin/dependency tambahan.
+#[cfg(windows)]
+fn reg(args: &[&str]) -> bool {
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new("reg")
+        .args(args)
+        .creation_flags(0x0800_0000)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+
+#[tauri::command]
+fn autostart_status() -> bool {
+    #[cfg(windows)]
+    {
+        reg(&["query", RUN_KEY, "/v", "ArusinIsland"])
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+#[tauri::command]
+fn autostart_atur(aktif: bool) -> bool {
+    #[cfg(windows)]
+    {
+        if aktif {
+            let exe = std::env::current_exe()
+                .map(|p| format!("\"{}\"", p.display()))
+                .unwrap_or_default();
+            reg(&[
+                "add", RUN_KEY, "/v", "ArusinIsland", "/t", "REG_SZ", "/d", &exe, "/f",
+            ])
+        } else {
+            reg(&["delete", RUN_KEY, "/v", "ArusinIsland", "/f"])
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = aktif;
+        false
+    }
+}
+
 
 fn tampil_sembunyi(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -169,7 +302,7 @@ fn tampil_sembunyi(app: &tauri::AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![atur_ukuran, mulai_drag, sembunyi, media_now, media_control])
+        .invoke_handler(tauri::generate_handler![atur_ukuran, mulai_drag, sembunyi, media_now, media_control, media_seek, baterai, buka_file, autostart_status, autostart_atur])
         .setup(|app| {
             // Posisikan pill di tengah atas monitor utama.
             if let Some(window) = app.get_webview_window("main") {
@@ -185,8 +318,11 @@ pub fn run() {
             }
 
             let tampil = MenuItem::with_id(app, "tampil", "Tampil / Sembunyi", true, None::<&str>)?;
+            let minimal = MenuItem::with_id(app, "minimal", "Mode Minimal", true, None::<&str>)?;
+            let mascot = MenuItem::with_id(app, "mascot", "Mode Mascot", true, None::<&str>)?;
+            let setting = MenuItem::with_id(app, "setting", "Setting", true, None::<&str>)?;
             let keluar = MenuItem::with_id(app, "keluar", "Keluar", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&tampil, &keluar])?;
+            let menu = Menu::with_items(app, &[&tampil, &minimal, &mascot, &setting, &keluar])?;
             TrayIconBuilder::with_id("arusin-island")
                 .icon(app.default_window_icon().cloned().expect("ikon bawaan"))
                 .tooltip("Arusin Island")
@@ -194,6 +330,15 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "tampil" => tampil_sembunyi(app),
+                    "minimal" => { let _ = app.emit("tray-mode", "minimal"); }
+                    "mascot" => { let _ = app.emit("tray-mode", "mascot"); }
+                    "setting" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                        let _ = app.emit("tray-setting", ());
+                    }
                     "keluar" => app.exit(0),
                     _ => {}
                 })

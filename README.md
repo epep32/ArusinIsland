@@ -2,21 +2,30 @@
 
 Pill Dynamic Island untuk Windows, bagian dari ekosistem Arus.
 Terinspirasi konsep [luna-land](https://github.com/fibzzyy/luna-land)
-oleh fibzzyy; kode di sini ditulis sendiri dari nol dengan
-Tauri v2 + Rust, bukan salinan repo tersebut.
+oleh fibzzyy dan Nusa Notch; kode di sini ditulis sendiri dari nol
+dengan Tauri v2 + Rust, bukan salinan keduanya.
 
 ## Fitur
 
 - Pill hitam melayang selalu di atas, tengah atas layar, tanpa frame,
   tidak muncul di taskbar.
 - Keadaan kecil menampilkan jam (plus sisa pomodoro kalau sedang jalan).
-- Klik pill untuk mengembang jadi panel: jam + tanggal, timer pomodoro
-  25 menit (mulai/jeda/reset), catatan cepat yang tersimpan lokal
-  otomatis, tombol kecilkan dan sembunyi.
+- Hover atau klik pill untuk mengembang jadi panel tab widget:
+  Musik, Lirik sinkron (klik baris buat seek kalau pemutar mendukung),
+  Fokus pomodoro dengan ring, Minum (tracker gelas +250 ml, target
+  harian, reset harian), Todo checklist, Shelf titip file lewat
+  drag-drop (klik buat buka), Catatan cepat, dan Setting.
+- Setting ala jendela pengaturan: sidebar kategori General, Display,
+  Appearance, Music and lyrics, To-do, Pomodoro, Water, Shelf, About,
+  dengan toggle yang benar-benar berfungsi (hover expand, autostart
+  Windows, mode mascot mata berkedip, baterai, lirik di notch, eq
+  bars, seek, durasi pomodoro, target minum, warna aksen, opacity,
+  ukuran panel). Semua tersimpan lokal dan langsung berlaku.
 - Animasi ukuran halus, titik tengah-atas jadi jangkar.
 - Drag pill atau kepala panel untuk menggeser posisi.
-- Tray icon: klik kiri tampil/sembunyi, menu kanan tampil/sembunyi
-  dan keluar.
+- Indikator baterai (persen + tanda cas) di notch dan panel.
+- Tray icon: klik kiri tampil/sembunyi, menu kanan tampil/sembunyi,
+  ganti mode Minimal/Mascot, buka Setting, dan keluar.
 - Lirik sinkron: membaca lagu yang sedang diputar dari sesi media
   Windows (SMTC, mis. Spotify atau browser), mengambil lirik
   berstempel waktu dari LRCLIB, pill kecil menampilkan baris lirik
