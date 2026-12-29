@@ -118,7 +118,7 @@ function ukurNotch(teks) {
   const gaya = getComputedStyle($('laguKecil'));
   ukurCtx.font = `${gaya.fontWeight} ${FONT_DASAR}px ${gaya.fontFamily}`;
   const teksLebar = ukurCtx.measureText(teks).width;
-  let overhead = 78; // padding + titik + eq + gap
+  let overhead = 104; // padding 40 + titik 8 + eq ~20 + gap 30 + margin aman
   if (!$('pomoKecil').hidden) overhead += 58;
   if (teksLebar + overhead <= LEBAR_MAKS) {
     return [Math.round(Math.max(LEBAR_MIN, teksLebar + overhead)), FONT_DASAR];
