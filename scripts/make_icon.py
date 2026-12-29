@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Generate ikon Arusin Island (PNG + ICO) hanya dengan stdlib.
-Gambar: pill hitam membulat di latar transparan, titik teal Arus
-dan garis jam putih di dalamnya. Dipakai lokal dan di GitHub Actions,
+Satu keluarga Arusin: kotak membulat gelap #161a1e, panel #20242a,
+gelombang arus teal #35c4b5 + teal gelap #0f766e di dalam pill,
+titik teal Arusin. Dipakai lokal dan di GitHub Actions,
 makanya ikon biner tidak wajib ikut di-commit.
 """
 import struct
@@ -9,9 +10,10 @@ import zlib
 from pathlib import Path
 
 SIZE = 512
-PILL = (0x05, 0x07, 0x09, 255)
+BG = (0x16, 0x1A, 0x1E, 255)
+PANEL = (0x20, 0x24, 0x2A, 255)
 TEAL = (0x35, 0xC4, 0xB5, 255)
-TEKS = (0xE8, 0xEC, 0xEF, 255)
+TEAL_GELAP = (0x0F, 0x76, 0x6E, 255)
 
 
 def in_rounded_rect(x, y, x0, y0, x1, y1, r):
@@ -23,17 +25,27 @@ def in_rounded_rect(x, y, x0, y0, x1, y1, r):
 
 
 def render(size=SIZE):
+    import math
     s = size / 512.0
     pixels = bytearray()
     for y in range(size):
         for x in range(size):
             color = (0, 0, 0, 0)
-            if in_rounded_rect(x, y, 36 * s, 176 * s, 476 * s, 336 * s, 80 * s):
-                color = PILL
-            if (x - 140 * s) ** 2 + (y - 256 * s) ** 2 <= (30 * s) ** 2:
+            if in_rounded_rect(x, y, 36 * s, 36 * s, 476 * s, 476 * s, 110 * s):
+                color = BG
+            # pill panel di tengah, ciri Island
+            if in_rounded_rect(x, y, 76 * s, 176 * s, 436 * s, 336 * s, 80 * s):
+                color = PANEL
+                # dua gelombang arus di dalam pill
+                for i, (base, warna, tebal) in enumerate(
+                        [(0.47, TEAL, 13), (0.58, TEAL_GELAP, 11)]):
+                    pusat = 512 * base + 26 * math.sin(
+                        ((x / s - 76) / 360) * math.pi * 2 + i * 0.9)
+                    if 100 * s <= x < 412 * s and abs(y / s - pusat) < tebal:
+                        color = warna
+            # titik teal keluarga Arusin di kanan atas pill
+            if (x - 412 * s) ** 2 + (y - 196 * s) ** 2 <= (20 * s) ** 2:
                 color = TEAL
-            if in_rounded_rect(x, y, 210 * s, 238 * s, 390 * s, 274 * s, 18 * s):
-                color = TEKS
             pixels += bytes(color)
     return pixels
 

@@ -31,7 +31,7 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER_TICK: usize = 1;
 const TIMER_LAMBAT: usize = 2;
 /// Build native ini; pengingat update membandingkan dengan rilis.
-const BUILD_NATIVE: u32 = 6;
+const BUILD_NATIVE: u32 = 7;
 
 const LEBAR_PANEL: i32 = 440;
 const TINGGI_NOTCH: i32 = 36;
@@ -181,13 +181,16 @@ fn privasi_aktif(app: &App) -> (bool, bool) {
 }
 
 fn segmen_notch(app: &App, m: &Media) -> Segmen {
-    let kiri = if app.data.settings.mascot {
-        19 + if m.ada && m.main { 31 } else { 0 }
-    } else if m.ada && m.main {
-        21
-    } else {
-        8
-    };
+    // Logo Arusin selalu di kiri pill kayak luna (logo + jam +
+    // baterai), mascot/eq menyusul kalau aktif.
+    let kiri = 20
+        + if app.data.settings.mascot {
+            10 + 19 + if m.ada && m.main { 31 } else { 0 }
+        } else if m.ada && m.main {
+            10 + 21
+        } else {
+            0
+        };
     let (kamera, mikrofon) = privasi_aktif(app);
     Segmen {
         kiri,
@@ -637,7 +640,9 @@ fn teks_bobot(hdc: HDC, s: &str, mut r: RECT, ukuran: i32, bobot: i32, warna: CO
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, warna);
         let mut w = wide(s);
-        DrawTextW(hdc, &mut w, &mut r, format);
+        // DT_NOPREFIX: '&' di teks ("charger & baterai") bukan
+        // mnemonic, tanpa ini tampil jadi underscore.
+        DrawTextW(hdc, &mut w, &mut r, format | DT_NOPREFIX);
         SelectObject(hdc, lama);
         // font dari cache, jangan dihapus
     }
@@ -737,6 +742,68 @@ fn ikon(hdc: HDC, tab: usize, cx: i32, cy: i32, warna: COLORREF) {
                 lingkaran(hdc, cx + pos, y, 3, Some(HITAM), Some(warna), 2);
             }
         }
+    }
+}
+
+
+// Logo Arusin Island, satu keluarga dengan Arusin lain: kotak
+// membulat gelap #161a1e, panel #20242a, gelombang arus teal
+// #35c4b5 + teal gelap #0f766e (palet situs aruss.my.id dan
+// ikon Browser/Note/Drop). Bukan logo luna-land.
+fn gambar_logo(hdc: HDC, x: i32, y: i32, ukuran: i32) {
+    let r = (ukuran as f32 * 0.24) as i32;
+    kotak_bulat(hdc, rect(x, y, ukuran, ukuran), r, Some(rgb(22, 26, 30)), Some(rgb(15, 118, 110)));
+    // pill panel di tengah, ciri Island-nya
+    let pw = ukuran * 72 / 100;
+    let ph = (ukuran * 34 / 100).max(6);
+    let px = x + (ukuran - pw) / 2;
+    let py = y + (ukuran - ph) / 2;
+    kotak_bulat(hdc, rect(px, py, pw, ph), ph / 2, Some(rgb(32, 36, 42)), None);
+    // dua gelombang arus di dalam pill
+    for (i, warna) in [TEAL, rgb(15, 118, 110)].iter().enumerate() {
+        let dasar = py + ph / 2 + (i as i32 * 2 - 1) * (ph / 5).max(1);
+        let amp = (ph as f32 * 0.22).max(1.0);
+        let tebal = if ukuran >= 28 { 2 } else { 1 };
+        let langkah = 16;
+        let mut prev: Option<(i32, i32)> = None;
+        for k in 0..=langkah {
+            let fx = k as f32 / langkah as f32;
+            let gx = px + 3 + ((pw - 6) as f32 * fx) as i32;
+            let gy = dasar + (amp * (fx * std::f32::consts::TAU + i as f32 * 0.9).sin()) as i32;
+            if let Some((ox, oy)) = prev {
+                garis(hdc, ox, oy, gx, gy, *warna, tebal);
+            }
+            prev = Some((gx, gy));
+        }
+    }
+    // titik teal keluarga Arusin (Arusin.) di kanan atas pill
+    lingkaran(hdc, px + pw - 3, py + 2, (ukuran / 14).max(1), Some(TEAL), None, 1);
+}
+
+// Ikon tray/jendela dari logo yang sama, digambar ke bitmap 32x32.
+fn ikon_logo() -> HICON {
+    unsafe {
+        let hdc = GetDC(None);
+        let mem = CreateCompatibleDC(hdc);
+        let warna_bmp = CreateCompatibleBitmap(hdc, 32, 32);
+        let lama = SelectObject(mem, warna_bmp);
+        isi_rect(mem, rect(0, 0, 32, 32), rgb(22, 26, 30));
+        gambar_logo(mem, 0, 0, 32);
+        SelectObject(mem, lama);
+        let mask = CreateBitmap(32, 32, 1, 1, None);
+        let info = ICONINFO {
+            fIcon: true.into(),
+            xHotspot: 0,
+            yHotspot: 0,
+            hbmMask: mask,
+            hbmColor: warna_bmp,
+        };
+        let ikon = CreateIconIndirect(&info).unwrap_or_default();
+        let _ = DeleteObject(warna_bmp);
+        let _ = DeleteObject(mask);
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, hdc);
+        ikon
     }
 }
 
@@ -857,7 +924,10 @@ fn gambar_notch(app: &mut App, hdc: HDC, w: i32, h: i32) {
     let teks_tampil_w = seg.teks.min((w - 40 - (total - seg.teks)).max(40));
     total = total - seg.teks + teks_tampil_w;
     let mut x = (w - total) / 2;
+    gambar_logo(hdc, x, cy - 10, 20);
+    x += 20;
     if app.data.settings.mascot {
+        x += 10;
         // Mata mascot: dua oval putih berkedip, lonjak saat lagu main.
         let kedip = app.tick % 84 >= 80;
         let lonjak = if m.ada && m.main && (app.tick / 4) % 2 == 0 { -2 } else { 0 };
@@ -875,15 +945,13 @@ fn gambar_notch(app: &mut App, hdc: HDC, w: i32, h: i32) {
             x += 21;
         }
     } else if m.ada && m.main {
+        x += 10;
         for i in 0..4 {
             let fase = ((app.tick / 3 + i as u64 * 2) % 5) as i32;
             let tinggi = 4 + fase * 3;
             kotak_bulat(hdc, rect(x + i * 6, cy + 7 - tinggi, 3, tinggi), 2, Some(TEAL), None);
         }
         x += 21;
-    } else {
-        lingkaran(hdc, x + 4, cy, 4, Some(TEAL), None, 1);
-        x += 8;
     }
     x += 10;
     teks(
@@ -945,9 +1013,7 @@ fn gambar_panel(app: &mut App, hdc: HDC) {
     // Layout luna-land dari video user: baris ikon kecil di atas
     // tengah, tanpa wadah pill, tanpa header jam besar. Jam kecil
     // di kiri, baterai + tombol kecil di kanan, konten di bawah.
-    let (jam, tanggal, _) = jam_sekarang();
-    teks(hdc, &jam, rect(18, 9, 52, 17), 13, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-    teks(hdc, &tanggal, rect(18, 26, 96, 14), 11, false, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
+    // Luna tidak ada jam/tanggal di kiri atas panel, ikon saja.
     // baris ikon tab kecil tengah: 9 ikon 28px, aktif putih + titik
     let ikon_w = 28;
     let total_w = 9 * ikon_w;
@@ -1058,7 +1124,11 @@ fn tab_musik(app: &mut App, hdc: HDC) {
     // progres tipis, kontrol polos di tengah bawah.
     let m = media_klon(app);
     if !m.ada || m.judul.is_empty() {
-        teks(hdc, "ga ada lagu yang lagi diputer", rect(20, 86, 400, 20), 13, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
+        // Kosong gaya luna: ikon nada, judul, sumber, ajakan.
+        ikon(hdc, 0, LEBAR_PANEL / 2, 62, ABU);
+        teks(hdc, t(app, "Tidak Ada Lagu", "No Song Playing"), rect(20, 82, 400, 20), 15, true, PUTIH, DT_CENTER | DT_SINGLELINE);
+        teks_bobot(hdc, "Spotify · YouTube · Browser", rect(20, 104, 400, 16), 12, 500, ABU, DT_CENTER | DT_SINGLELINE);
+        teks_bobot(hdc, t(app, "Putar lagu untuk lirik live", "Play a song for live lyrics"), rect(20, 124, 400, 15), 11, 500, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
         return;
     }
     match &m.cover {
@@ -1432,8 +1502,32 @@ fn tambah_notif(app: &mut App, teks: &str) {
 }
 
 fn tangani_klik(app: &mut App, x: i32, y: i32) {
-    if app.anim < 0.55 {
+    if !app.terbuka {
         buka(app, true);
+        return;
+    }
+    // Klik ikon tab langsung diproses walau animasi buka belum
+    // selesai, biar klik pertama (mis. setting) tidak hilang.
+    if y >= 0 && y < 36 {
+        let mulai_x = (LEBAR_PANEL - 9 * 28) / 2;
+        if x >= mulai_x && x < mulai_x + 9 * 28 {
+            let tab = ((x - mulai_x) / 28) as usize;
+            if tab == 8 {
+                tutup(app);
+                buka_setting(app);
+            } else {
+                app.tab = tab;
+                app.anim = 1.0;
+                pasang_posisi(app, true);
+            }
+            gambar_ulang(app);
+            return;
+        }
+    }
+    if app.anim < 0.55 {
+        app.anim = 1.0;
+        pasang_posisi(app, true);
+        gambar_ulang(app);
         return;
     }
     // hit terakhir menang (digambar paling akhir)
@@ -1917,7 +2011,7 @@ fn t<'a>(app: &App, id: &'a str, en: &'a str) -> &'a str {
     if app.data.settings.bahasa_en { en } else { id }
 }
 
-const SET_BG: COLORREF = COLORREF(0x00ece1f2); // #f2f1ec BGR
+const SET_BG: COLORREF = COLORREF(0x00ecf1f2); // #f2f1ec krem luna, BGR
 const SET_SIDEBAR: COLORREF = COLORREF(0x00e4eaec); // #eceae4
 const SET_CARD: COLORREF = COLORREF(0x00ffffff);
 const SET_INK: COLORREF = COLORREF(0x00141414);
@@ -1959,9 +2053,7 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
     isi_rect(hdc, rect(0, 0, LEBAR_SETTING, TINGGI_SETTING), SET_BG);
     isi_rect(hdc, rect(0, 0, 210, TINGGI_SETTING), SET_SIDEBAR);
     // logo + nama di sidebar
-    kotak_bulat(hdc, rect(22, 24, 30, 30), 9, Some(SET_INK), None);
-    lingkaran(hdc, 33, 39, 3, Some(TEAL), None, 1);
-    lingkaran(hdc, 43, 39, 3, Some(SET_CARD), None, 1);
+    gambar_logo(hdc, 22, 24, 30);
     teks(hdc, "Arusin Island", rect(62, 24, 140, 20), 16, true, SET_INK, DT_LEFT | DT_SINGLELINE);
     teks(hdc, &format!("v0.1.0 · native {}", BUILD_NATIVE), rect(62, 44, 140, 15), 11, false, SET_MUTED, DT_LEFT | DT_SINGLELINE);
 
@@ -2081,7 +2173,6 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
             kotak_bulat(hdc, rect(x, 520, w, 96), 14, Some(SET_CARD), None);
             teks(hdc, t(app, "Layar Tampilan", "Display"), rect(x + 16, 530, 260, 16), 14, true, SET_INK, DT_LEFT | DT_SINGLELINE);
             teks(hdc, t(app, "Posisi multi-monitor · klik buat ganti", "Multi-monitor position · click to switch"), rect(x + 16, 547, 320, 13), 12, false, SET_MUTED, DT_LEFT | DT_SINGLELINE);
-            let jumlah_monitor = daftar_monitor().len();
             let label_monitor = if s.monitor == 0 {
                 t(app, "Utama", "Main").to_string()
             } else {
@@ -2089,7 +2180,7 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
             };
             let r_mon = rect(x + w - 128, 528, 112, 30);
             kotak_bulat(hdc, r_mon, 9, Some(SET_CARD), Some(SET_LINE));
-            teks(hdc, &format!("{label_monitor} / {jumlah_monitor}"), r_mon, 12, true, SET_INK, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+            teks(hdc, &label_monitor, r_mon, 12, true, SET_INK, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
             app.setting_hits.push((r_mon, Aksi::Setting(14)));
             garis(hdc, x + 16, 566, x + w - 16, 566, SET_LINE, 1);
             teks(hdc, t(app, "Durasi Fokus", "Focus Duration"), rect(x + 16, 574, 220, 16), 14, true, SET_INK, DT_LEFT | DT_SINGLELINE);
@@ -2272,7 +2363,7 @@ fn tangani_klik_setting(app: &mut App, x: i32, y: i32) {
 
 fn tray_tambah(hwnd: HWND) {
     unsafe {
-        let ikon = LoadIconW(None, IDI_APPLICATION).unwrap_or_default();
+        let ikon = ikon_logo();
         let mut nid = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: hwnd,
@@ -2342,7 +2433,7 @@ fn menu_tray(app: &mut App) {
 fn mouse_panel(app: &App, lparam: LPARAM) -> (i32, i32) {
     let mx = (lparam.0 & 0xffff) as i16 as f32 / app.skala;
     let my = ((lparam.0 >> 16) & 0xffff) as i16 as f32 / app.skala;
-    if app.anim >= 0.55 {
+    if app.terbuka {
         let (w, h) = ukuran_logis(app);
         (
             (mx * LEBAR_PANEL as f32 / w.max(1) as f32) as i32,
@@ -2717,6 +2808,8 @@ fn main() {
             lpfnWndProc: Some(wnd_proc),
             hInstance: windows::Win32::Foundation::HINSTANCE(instance.0),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            hIcon: ikon_logo(),
+            hIconSm: ikon_logo(),
             lpszClassName: PCWSTR(kelas.as_ptr()),
             ..Default::default()
         };
@@ -2728,6 +2821,8 @@ fn main() {
             lpfnWndProc: Some(wnd_proc),
             hInstance: windows::Win32::Foundation::HINSTANCE(instance.0),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            hIcon: ikon_logo(),
+            hIconSm: ikon_logo(),
             lpszClassName: PCWSTR(kelas_setting.as_ptr()),
             ..Default::default()
         };
