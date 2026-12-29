@@ -85,46 +85,33 @@ fn sesi_media(
 
 
 // Cover album asli dari thumbnail SMTC, dibaca jadi data URL base64.
-// Di-cache per lagu supaya poll tiap detik tidak membaca stream berulang.
+// Hanya dibaca saat lagu berganti (frontend pegang salinannya), jadi
+// tidak perlu cache di Rust yang menduplikasi string base64 di RAM.
 #[cfg(windows)]
 fn baca_cover(
     props: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties,
-    kunci: &str,
 ) -> Option<String> {
-    use std::sync::Mutex;
     use windows::Security::Cryptography::CryptographicBuffer;
     use windows::Storage::Streams::{Buffer, InputStreamOptions};
-    static CACHE: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
-    if let Ok(cache) = CACHE.lock() {
-        if let Some((k, v)) = &*cache {
-            if k == kunci {
-                return v.clone();
-            }
-        }
+    let stream = props.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;
+    // Panel cover cuma 34px; thumbnail di atas 600 KB tidak sepadan RAM-nya,
+    // fallback ikon nada saja.
+    let ukuran = stream.Size().ok()?;
+    if ukuran == 0 || ukuran > 600_000 {
+        return None;
     }
-    let hasil = (|| {
-        let stream = props.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;
-        let ukuran = stream.Size().ok()?;
-        if ukuran == 0 || ukuran > 3_000_000 {
-            return None;
-        }
-        let tipe = stream
-            .ContentType()
-            .map(|t| t.to_string_lossy())
-            .unwrap_or_else(|_| "image/jpeg".into());
-        let buffer = Buffer::Create(ukuran as u32).ok()?;
-        let terisi = stream
-            .ReadAsync(&buffer, ukuran as u32, InputStreamOptions::None)
-            .ok()?
-            .get()
-            .ok()?;
-        let b64 = CryptographicBuffer::EncodeToBase64String(&terisi).ok()?;
-        Some(format!("data:{tipe};base64,{}", b64.to_string_lossy()))
-    })();
-    if let Ok(mut cache) = CACHE.lock() {
-        *cache = Some((kunci.to_string(), hasil.clone()));
-    }
-    hasil
+    let tipe = stream
+        .ContentType()
+        .map(|t| t.to_string_lossy())
+        .unwrap_or_else(|_| "image/jpeg".into());
+    let buffer = Buffer::Create(ukuran as u32).ok()?;
+    let terisi = stream
+        .ReadAsync(&buffer, ukuran as u32, InputStreamOptions::None)
+        .ok()?
+        .get()
+        .ok()?;
+    let b64 = CryptographicBuffer::EncodeToBase64String(&terisi).ok()?;
+    Some(format!("data:{tipe};base64,{}", b64.to_string_lossy()))
 }
 
 #[cfg(windows)]
@@ -170,7 +157,7 @@ fn baca_media(cover_kunci_punya: Option<String>) -> Option<MediaInfo> {
     let cover = if cover_kunci_punya.as_deref() == Some(cover_kunci.as_str()) {
         None
     } else {
-        baca_cover(&props, &cover_kunci)
+        baca_cover(&props)
     };
     Some(MediaInfo {
         judul,
@@ -843,7 +830,38 @@ fn tampil_sembunyi(app: &tauri::AppHandle) {
     }
 }
 
+// Flag WebView2 hemat RAM. UI cuma panel 380x230, tidak butuh proses GPU,
+// ekstensi, sync, atau cache disk besar. Wajib sinkron dengan
+// additionalBrowserArgs di tauri.conf.json (itu yang benar-benar dipakai
+// Tauri/wry; env di bawah cadangan karena WebView2 bisa mengabaikan env
+// kalau aplikasi mengirim argumennya sendiri). Daftar --disable-features
+// menyertakan default wry (msWebOOUI,msPdfOOUI,msSmartScreenProtection)
+// supaya tidak hidup lagi. Batas bawah tetap puluhan MB: ini Chromium,
+// bukan native seperti luna-land.
+const FLAG_WEBVIEW_HEMAT: &str = "--disable-gpu --disable-extensions \
+    --disable-background-networking --disable-component-update \
+    --disable-default-apps --disable-sync --disable-domain-reliability \
+    --disable-client-side-phishing-detection --safebrowsing-disable-auto-update \
+    --disable-breakpad --disable-gpu-shader-disk-cache --no-first-run --no-pings \
+    --enable-low-end-device-mode --renderer-process-limit=1 \
+    --disk-cache-size=1048576 --media-cache-size=1048576 \
+    --js-flags=--max-old-space-size=64 \
+    --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,BackForwardCache,CalculateNativeWinOcclusion";
+
 pub fn run() {
+    // Set sebelum Tauri/WebView2 jalan, gabung dengan isi env yang sudah ada.
+    #[cfg(windows)]
+    {
+        let lama = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
+        if !lama.contains("--disable-gpu") {
+            let gabung = if lama.trim().is_empty() {
+                FLAG_WEBVIEW_HEMAT.to_string()
+            } else {
+                format!("{lama} {FLAG_WEBVIEW_HEMAT}")
+            };
+            std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", gabung);
+        }
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![atur_ukuran, sembunyi, tampil, layar_penuh, transfer_atur, mcp_atur, mcp_status_atur, media_now, media_control, media_seek, baterai, buka_file, autostart_status, autostart_atur, daftar_monitor, privasi, volume])
         .setup(|app| {

@@ -196,6 +196,7 @@ cekUpdate(); setInterval(cekUpdate, 6 * 3600 * 1000);
 
 // ---- Privacy dots + HUD volume (poll ringan, cuma baca status) ----
 async function pollPrivasi() {
+  if (document.hidden) return; // titiknya tidak kelihatan, jangan spawn reg.exe
   if (!setting.tampilPrivasi) { $('privasi').hidden = true; return; }
   try {
     const p = await invoke?.('privasi');
@@ -208,6 +209,7 @@ pollPrivasi(); setInterval(pollPrivasi, 8000);
 let volumeTerakhir = null, timerHud = null;
 async function pollVolume() {
   if (!setting.hudVolume) return;
+  if (document.hidden) { volumeTerakhir = null; return; } // HUD tidak kelihatan
   try {
     const v = await invoke?.('volume');
     if (!v) return;
@@ -399,6 +401,11 @@ dengar?.('tray-setting', () => { setBuka(true); pilihTab('setting'); });
 terapkanSetting();
 
 // ---- Terjemahan lirik (MyMemory gratis tanpa key, cache per baris) ----
+// Cache dibatasi biar heap webview tidak tumbuh terus selama aplikasi hidup.
+function cacheBatasi(cache, kunci, nilai, maks) {
+  cache.set(kunci, nilai);
+  while (cache.size > maks) cache.delete(cache.keys().next().value);
+}
 const cacheTerjemah = new Map();
 let terjemahUntuk = '';
 async function terjemahkan(teks) {
@@ -415,9 +422,9 @@ async function terjemahkan(teks) {
     const data = r.ok ? await r.json() : null;
     let hasil = data?.responseData?.translatedText || '';
     if (hasil.toLowerCase() === teks.toLowerCase()) hasil = '';
-    cacheTerjemah.set(teks, hasil);
+    cacheBatasi(cacheTerjemah, teks, hasil, 200);
     if (terjemahUntuk === teks && setting.terjemahLirik) { el.textContent = hasil; el.hidden = !hasil; }
-  } catch { cacheTerjemah.set(teks, ''); }
+  } catch { cacheBatasi(cacheTerjemah, teks, '', 200); }
 }
 
 // ---- Transfer file HP + MCP bridge: server lokal di Rust,
@@ -486,9 +493,9 @@ async function ambilLirik(m, kunci) {
     const r = await fetch('https://lrclib.net/api/get?' + q);
     const data = r.ok ? await r.json() : null;
     const hasil = data?.syncedLyrics ? parseLrc(data.syncedLyrics) : [];
-    cacheLirik.set(kunci, hasil);
+    cacheBatasi(cacheLirik, kunci, hasil, 20);
     if (kunci === kunciLagu) { lirik = hasil; gambarDaftarLirik(); }
-  } catch { cacheLirik.set(kunci, []); if (kunci === kunciLagu) { lirik = []; gambarDaftarLirik(); } }
+  } catch { cacheBatasi(cacheLirik, kunci, [], 20); if (kunci === kunciLagu) { lirik = []; gambarDaftarLirik(); } }
 }
 
 function gambarDaftarLirik() {
@@ -628,10 +635,11 @@ async function pollMedia() {
 async function loopMedia() {
   await pollMedia();
   // Lagi main: 1 detik biar lirik sinkron. Jeda/tidak ada lagu: santai.
-  setTimeout(loopMedia, media?.main ? 1000 : 3000);
+  // Jendela sembunyi (tray/fullscreen): 5 detik, tidak ada yang lihat.
+  setTimeout(loopMedia, document.hidden ? 5000 : media?.main ? 1000 : 3000);
 }
 loopMedia();
-setInterval(() => { if (media?.main || buka) tampilMusik(); }, 250);
+setInterval(() => { if (!document.hidden && (media?.main || buka)) tampilMusik(); }, 250);
 
 for (const [id, aksi] of [['musikToggle', 'toggle'], ['musikNext', 'next'], ['musikPrev', 'prev']]) {
   $(id).onclick = async () => { await invoke?.('media_control', { aksi }).catch(() => {}); setTimeout(pollMedia, 300); };

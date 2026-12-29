@@ -1,1 +1,59 @@
-{"$schema":"https://schema.tauri.app/config/2","app":{"security":{"csp":null},"windows":[{"alwaysOnTop":true,"decorations":false,"height":44,"label":"main","resizable":false,"shadow":false,"skipTaskbar":true,"title":"Arusin Island","transparent":true,"visible":true,"width":200}],"withGlobalTauri":true},"build":{"frontendDist":"../src"},"bundle":{"active":true,"category":"Utility","icon":["icons/icon.png","icons/icon.ico"],"longDescription":"Arusin Island adalah pill Dynamic Island untuk Windows (Tauri v2 + Rust), bagian dari ekosistem Arus. Melayang selalu di atas di tengah atas layar: keadaan kecil menampilkan jam, klik untuk mengembang jadi panel jam dan tanggal, timer pomodoro, dan catatan cepat yang tersimpan lokal. Bisa digeser, disembunyikan ke tray.","publisher":"epep32","shortDescription":"Pill Dynamic Island untuk Windows: jam, pomodoro, catatan cepat.","targets":["nsis"],"windows":{"nsis":{"installMode":"currentUser","languages":["Indonesian","English"]},"webviewInstallMode":{"type":"downloadBootstrapper"}}},"identifier":"id.epep32.arusin-island","productName":"Arusin Island","version":"0.1.0"}
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "security": {
+      "csp": null
+    },
+    "windows": [
+      {
+        "alwaysOnTop": true,
+        "decorations": false,
+        "height": 44,
+        "label": "main",
+        "resizable": false,
+        "shadow": false,
+        "skipTaskbar": true,
+        "title": "Arusin Island",
+        "transparent": true,
+        "visible": true,
+        "width": 200,
+        "devtools": false,
+        "browserExtensionsEnabled": false,
+        "additionalBrowserArgs": "--disable-gpu --disable-extensions --disable-background-networking --disable-component-update --disable-default-apps --disable-sync --disable-domain-reliability --disable-client-side-phishing-detection --safebrowsing-disable-auto-update --disable-breakpad --disable-gpu-shader-disk-cache --no-first-run --no-pings --enable-low-end-device-mode --renderer-process-limit=1 --disk-cache-size=1048576 --media-cache-size=1048576 --js-flags=--max-old-space-size=64 --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,BackForwardCache,CalculateNativeWinOcclusion"
+      }
+    ],
+    "withGlobalTauri": true
+  },
+  "build": {
+    "frontendDist": "../src"
+  },
+  "bundle": {
+    "active": true,
+    "category": "Utility",
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "longDescription": "Arusin Island adalah pill Dynamic Island untuk Windows (Tauri v2 + Rust), bagian dari ekosistem Arus. Melayang selalu di atas di tengah atas layar: keadaan kecil menampilkan jam, klik untuk mengembang jadi panel jam dan tanggal, timer pomodoro, dan catatan cepat yang tersimpan lokal. Bisa digeser, disembunyikan ke tray.",
+    "publisher": "epep32",
+    "shortDescription": "Pill Dynamic Island untuk Windows: jam, pomodoro, catatan cepat.",
+    "targets": [
+      "nsis"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "Indonesian",
+          "English"
+        ]
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
+  },
+  "identifier": "id.epep32.arusin-island",
+  "productName": "Arusin Island",
+  "version": "0.1.0"
+}
