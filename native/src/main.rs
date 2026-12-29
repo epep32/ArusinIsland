@@ -31,18 +31,18 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER_TICK: usize = 1;
 const TIMER_LAMBAT: usize = 2;
 /// Build native ini; pengingat update membandingkan dengan rilis.
-const BUILD_NATIVE: u32 = 13;
+const BUILD_NATIVE: u32 = 14;
 
 const LEBAR_PANEL: i32 = 440;
-const TINGGI_NOTCH: i32 = 36;
+const TINGGI_NOTCH: i32 = 34;
 
 // Tinggi panel per tab kayak luna-land: musik pendek lebar,
 // lirik/setting lebih tinggi, sisanya sedang.
 fn tinggi_panel(app: &App) -> i32 {
     match app.tab {
-        0 => 184,
+        0 => 196,
         1 => 272,
-        _ => 252,
+        _ => 240,
     }
 }
 // Mengecil Otomatis luna: pill jadi tipis (klik 2x / jendela penuh).
@@ -60,14 +60,14 @@ fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
 }
 // Palet sama dengan versi WebView: hitam pekat, kartu #1c1c1e,
 // kartu terang #2c2c2e, teks abu bertingkat. COLORREF itu BGR.
-const HITAM: COLORREF = COLORREF(0x00120d0a); // #0a0d12 hitam kebiruan luna
+const HITAM: COLORREF = COLORREF(0x00060606); // #060606 hitam murni luna
 const PUTIH: COLORREF = COLORREF(0x00f7f5f5); // #f5f5f7
 const ABU: COLORREF = COLORREF(0x00a6a1a1); // #a1a1a6
 const ABU_TAB: COLORREF = COLORREF(0x00938e8e); // #8e8e93
 const ABU_REDUP: COLORREF = COLORREF(0x00736e6e); // #6e6e73
-const ABU_GELAP: COLORREF = COLORREF(0x00362b23); // #232b36
-const KARTU: COLORREF = COLORREF(0x00221a14); // #141a22
-const COVER_BG: COLORREF = COLORREF(0x00362b23); // #232b36
+const ABU_GELAP: COLORREF = COLORREF(0x00262626); // #262626
+const KARTU: COLORREF = COLORREF(0x00171717); // #171717
+const COVER_BG: COLORREF = COLORREF(0x001e1e1e); // #1e1e1e
 const TEAL: COLORREF = COLORREF(0x00b5c435); // #35c4b5 dibalik BGR
 const MERAH: COLORREF = COLORREF(0x004545e0);
 
@@ -221,7 +221,7 @@ fn segmen_notch(app: &App, m: &Media) -> Segmen {
 fn lebar_notch_target(app: &App) -> i32 {
     let m = app.media.lock().map(|m| m.clone()).unwrap_or_default();
     let seg = segmen_notch(app, &m);
-    let mut lebar = 40 + seg.kiri + 10 + seg.teks;
+    let mut lebar = 28 + seg.kiri + 10 + seg.teks;
     for tambahan in [seg.hud, seg.pomo, seg.privasi, seg.unduhan, seg.baterai] {
         if tambahan > 0 {
             lebar += 10 + tambahan;
@@ -234,7 +234,7 @@ fn lebar_notch_target(app: &App) -> i32 {
         unsafe { GetSystemMetrics(SM_CXSCREEN) }
     };
     let maks = ((layar as f32 / app.skala.max(0.5)) as i32 - 40).clamp(320, 640);
-    lebar.clamp(190, maks)
+    lebar.clamp(136, maks)
 }
 
 fn teks_notch(app: &App, m: &Media) -> String {
@@ -278,8 +278,8 @@ fn jam_sekarang() -> (String, String, String) {
 
 fn ukuran_logis(app: &App) -> (i32, i32) {
     let t = app.anim.clamp(0.0, 1.0);
-    // smootherstep: mulai dan berhenti sama-sama halus, buka maupun tutup.
-    let e = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    // ease-out cubic: cepat di awal, meluncur berhenti kayak luna.
+    let e = 1.0 - (1.0 - t).powi(3);
     let w = app.lebar_notch_anim + (LEBAR_PANEL as f32 - app.lebar_notch_anim) * e;
     let h = tinggi_notch(app) as f32 + (tinggi_panel(app) as f32 - tinggi_notch(app) as f32) * e;
     (w.round() as i32, h.round() as i32)
@@ -356,7 +356,7 @@ fn pasang_posisi(app: &mut App, paksa: bool) {
         );
         // Sudut membulat semua sisi kayak luna-land: pill kecil
         // radius penuh, panel radius besar 26.
-        let r_logis = if app.anim < 0.55 { h as f32 / app.skala / 2.0 } else { 26.0 };
+        let r_logis = if app.anim < 0.55 { h as f32 / app.skala / 2.0 } else { 28.0 };
         let r = (r_logis * app.skala).round() as i32;
         if app.data.settings.flush_notch {
             // Sudut atas siku, bawah membulat: gabung rect atas + roundrect.
@@ -1258,14 +1258,14 @@ fn gambar(app: &mut App, hdc: HDC, w: i32, h: i32) {
     app.hits.clear();
     isi_rect(hdc, rect(0, 0, w, h), HITAM);
     // garis tepi tipis biar panel kebaca di atas latar gelap
-    let radius_tepi = if app.anim < 0.55 { h / 2 } else { 26 };
+    let radius_tepi = if app.anim < 0.55 { h / 2 } else { 28 };
     if app.data.settings.flush_notch {
         // Tepi atas rata: garis samping + bawah saja.
-        garis(hdc, 0, 0, 0, h - radius_tepi, rgb(38, 46, 58), 1);
-        garis(hdc, w - 1, 0, w - 1, h - radius_tepi, rgb(38, 46, 58), 1);
-        garis(hdc, radius_tepi, h - 1, w - radius_tepi, h - 1, rgb(38, 46, 58), 1);
+        garis(hdc, 0, 0, 0, h - radius_tepi, rgb(31, 31, 34), 1);
+        garis(hdc, w - 1, 0, w - 1, h - radius_tepi, rgb(31, 31, 34), 1);
+        garis(hdc, radius_tepi, h - 1, w - radius_tepi, h - 1, rgb(31, 31, 34), 1);
     } else {
-        kotak_bulat(hdc, rect(0, 0, w - 1, h - 1), radius_tepi, None, Some(rgb(38, 46, 58)));
+        kotak_bulat(hdc, rect(0, 0, w - 1, h - 1), radius_tepi, None, Some(rgb(31, 31, 34)));
     }
     if app.anim < 0.55 {
         gambar_notch(app, hdc, w, h);
@@ -1275,24 +1275,26 @@ fn gambar(app: &mut App, hdc: HDC, w: i32, h: i32) {
 }
 
 fn gambar_notch(app: &mut App, hdc: HDC, w: i32, h: i32) {
-    // Pill kecil gaya luna/WebView: isi di tengah, gap 10.
+    // Pill luna: logo nempel kiri, teks di tengah, baterai/ekstra
+    // nempel kanan, tengahnya kosong. Bukan semua ngumpul di tengah.
     let m = app.media.lock().map(|m| m.clone()).unwrap_or_default();
     let cy = h / 2;
     let seg = segmen_notch(app, &m);
-    let mut total = seg.kiri + 10 + seg.teks;
+    // lebar blok kanan
+    let mut kanan = 0;
     for tambahan in [seg.hud, seg.pomo, seg.privasi, seg.unduhan, seg.baterai] {
         if tambahan > 0 {
-            total += 10 + tambahan;
+            kanan += tambahan + 10;
         }
     }
-    let teks_tampil_w = seg.teks.min((w - 40 - (total - seg.teks)).max(40));
-    total = total - seg.teks + teks_tampil_w;
-    let mut x = (w - total) / 2;
+    if kanan > 0 { kanan -= 10; }
+    let kiri_w = seg.kiri;
+    // logo + mascot/eq di kiri
+    let mut x = 14;
     gambar_logo_pill(hdc, x, cy, app.skala);
     x += 24;
     if app.data.settings.mascot {
         x += 10;
-        // Mata mascot: dua oval putih berkedip, lonjak saat lagu main.
         let kedip = app.tick % 84 >= 80;
         let lonjak = if m.ada && m.main && (app.tick / 4) % 2 == 0 { -2 } else { 0 };
         let tinggi = if kedip { 2 } else { 11 };
@@ -1306,7 +1308,6 @@ fn gambar_notch(app: &mut App, hdc: HDC, w: i32, h: i32) {
                 let tinggi = 4 + fase * 3;
                 kotak_bulat(hdc, rect(x + i * 6, cy + 7 - tinggi, 3, tinggi), 2, Some(TEAL), None);
             }
-            x += 21;
         }
     } else if m.ada && m.main {
         x += 10;
@@ -1315,60 +1316,52 @@ fn gambar_notch(app: &mut App, hdc: HDC, w: i32, h: i32) {
             let tinggi = 4 + fase * 3;
             kotak_bulat(hdc, rect(x + i * 6, cy + 7 - tinggi, 3, tinggi), 2, Some(TEAL), None);
         }
-        x += 21;
     }
-    x += 10;
+    // teks: idle jam nempel kanan (luna: logo kiri, jam kanan);
+    // ada lagu/lirik: teks mulai sesudah eq, rata kiri.
+    let teks_str = teks_notch(app, &m);
+    let area_kiri = 14 + kiri_w + 10;
+    let area_kanan = w - 14 - if kanan > 0 { kanan + 10 } else { 0 };
+    let teks_w = seg.teks.min((area_kanan - area_kiri).max(30));
+    let teks_x = if m.ada && !m.judul.is_empty() {
+        area_kiri
+    } else {
+        (area_kanan - teks_w).max(area_kiri)
+    };
     teks(
         hdc,
-        &teks_notch(app, &m),
-        rect(x, 0, teks_tampil_w, h),
-        15,
+        &teks_str,
+        rect(teks_x, 0, teks_w, h),
+        14,
         true,
         PUTIH,
         DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
     );
-    x += teks_tampil_w;
+    // blok kanan nempel tepi kanan
+    let mut rx = w - 14 - kanan;
     if seg.hud > 0 {
         if let Some(hud) = hud_teks(app) {
-            x += 10;
-            teks(hdc, &hud, rect(x, 0, seg.hud, h), 12, true, TEAL, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-            x += seg.hud;
+            teks(hdc, &hud, rect(rx, 0, seg.hud, h), 12, true, TEAL, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+            rx += seg.hud + 10;
         }
     }
     if seg.pomo > 0 {
-        x += 10;
-        teks(
-            hdc,
-            &format!("{:02}:{:02}", app.pomo_sisa / 60, app.pomo_sisa % 60),
-            rect(x, 0, seg.pomo, h),
-            13,
-            true,
-            TEAL,
-            DT_LEFT | DT_SINGLELINE | DT_VCENTER,
-        );
-        x += seg.pomo;
+        teks(hdc, &format!("{:02}:{:02}", app.pomo_sisa / 60, app.pomo_sisa % 60), rect(rx, 0, seg.pomo, h), 13, true, TEAL, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        rx += seg.pomo + 10;
     }
     if seg.privasi > 0 {
         let (kamera, mikrofon) = privasi_aktif(app);
-        x += 10;
-        if kamera {
-            lingkaran(hdc, x + 4, cy, 4, Some(rgb(48, 209, 88)), None, 1);
-            x += 11;
-        }
-        if mikrofon {
-            lingkaran(hdc, x + 4, cy, 4, Some(rgb(255, 159, 10)), None, 1);
-            x += 11;
-        }
-        x -= 4;
+        if kamera { lingkaran(hdc, rx + 4, cy, 4, Some(rgb(48, 209, 88)), None, 1); rx += 11; }
+        if mikrofon { lingkaran(hdc, rx + 4, cy, 4, Some(rgb(255, 159, 10)), None, 1); rx += 11; }
+        rx += 6;
     }
     if seg.unduhan > 0 {
-        x += 10;
-        teks(hdc, "unduhan", rect(x, 0, seg.unduhan, h), 11, true, TEAL, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-        x += seg.unduhan;
+        teks(hdc, "unduhan", rect(rx, 0, seg.unduhan, h), 11, true, TEAL, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        rx += seg.unduhan + 10;
     }
     if seg.baterai > 0 {
         if let Some((persen, cas)) = app.baterai {
-            gambar_baterai(hdc, x + 20, cy, persen, cas);
+            gambar_baterai(hdc, rx + 12, cy, persen, cas);
         }
     }
 }
@@ -1391,10 +1384,7 @@ fn gambar_panel(app: &mut App, hdc: HDC) {
         } else {
             ABU_REDUP
         };
-        ikon(hdc, tab, r.left + ikon_w / 2, 17, warna);
-        if tab == app.tab {
-            lingkaran(hdc, r.left + ikon_w / 2, 30, 2, Some(TEAL), None, 1);
-        }
+        ikon_ukuran(hdc, tab, r.left + ikon_w / 2, 17, 17, warna, HITAM);
         app.hits.push((r, Aksi::Tab(tab)));
     }
     if app.data.settings.tampil_baterai {
@@ -1404,10 +1394,8 @@ fn gambar_panel(app: &mut App, hdc: HDC) {
     }
     // tombol kecil kanan atas: sembunyi + kecilkan, polos tanpa lingkaran
     let r_sembunyi = rect(LEBAR_PANEL - 48, 8, 20, 20);
-    ikon_ukuran(hdc, 13, r_sembunyi.left + 10, 18, 16, ABU, HITAM);
     app.hits.push((r_sembunyi, Aksi::Sembunyi));
     let r_kecil = rect(LEBAR_PANEL - 26, 8, 20, 20);
-    ikon_ukuran(hdc, 14, r_kecil.left + 10, 18, 16, ABU, HITAM);
     app.hits.push((r_kecil, Aksi::Kecilkan));
 
     match app.tab {
@@ -1440,7 +1428,7 @@ fn media_klon(app: &App) -> Media {
 }
 
 
-// Gambar cover 68x68 BGRA ke kotak 34x34 sudut membulat.
+// Gambar cover 68x68 BGRA ke kotak 46x46 sudut membulat.
 fn gambar_cover(hdc: HDC, piksel: &[u8], x: i32, y: i32) {
     if piksel.len() < 68 * 68 * 4 {
         return;
@@ -1458,15 +1446,15 @@ fn gambar_cover(hdc: HDC, piksel: &[u8], x: i32, y: i32) {
             },
             ..Default::default()
         };
-        let region = CreateRoundRectRgn(x, y, x + 34, y + 34, 20, 20);
+        let region = CreateRoundRectRgn(x, y, x + 46, y + 46, 24, 24);
         SelectClipRgn(hdc, region);
         SetStretchBltMode(hdc, HALFTONE);
         let _ = StretchDIBits(
             hdc,
             x,
             y,
-            34,
-            34,
+            46,
+            46,
             0,
             0,
             68,
@@ -1487,22 +1475,24 @@ fn tab_musik(app: &mut App, hdc: HDC) {
     // progres tipis, kontrol polos di tengah bawah.
     let m = media_klon(app);
     if !m.ada || m.judul.is_empty() {
-        // Kosong gaya luna: ikon nada, judul, sumber, ajakan.
-        ikon_ukuran(hdc, 0, LEBAR_PANEL / 2, 60, 30, ABU, HITAM);
-        teks(hdc, t(app, "Tidak Ada Lagu", "No Song Playing"), rect(20, 82, 400, 20), 15, true, PUTIH, DT_CENTER | DT_SINGLELINE);
-        teks_bobot(hdc, "Spotify · YouTube · Browser", rect(20, 104, 400, 16), 12, 500, ABU, DT_CENTER | DT_SINGLELINE);
-        teks_bobot(hdc, t(app, "Putar lagu untuk lirik live", "Play a song for live lyrics"), rect(20, 124, 400, 15), 11, 500, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
+        // Kosong persis luna: kotak cover kiri, judul di kanannya,
+        // ajakan redup rata kiri di bawahnya. Tanpa ikon tengah.
+        kotak_bulat(hdc, rect(20, 44, 46, 46), 12, Some(COVER_BG), None);
+        ikon_ukuran(hdc, 0, 43, 67, 22, ABU, COVER_BG);
+        teks(hdc, t(app, "Tidak Ada Lagu", "No Song Playing"), rect(78, 48, 330, 22), 16, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        teks_bobot(hdc, "Spotify · YouTube · Browser", rect(78, 70, 330, 18), 12, 500, ABU, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        teks_bobot(hdc, t(app, "Putar lagu untuk lirik live", "Play a song for live lyrics"), rect(20, 108, 400, 18), 13, 500, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
         return;
     }
     match &m.cover {
         Some(piksel) => gambar_cover(hdc, piksel, 20, 44),
         None => {
-            kotak_bulat(hdc, rect(20, 44, 34, 34), 8, Some(COVER_BG), None);
-            ikon(hdc, 0, 37, 61, ABU);
+            kotak_bulat(hdc, rect(20, 44, 46, 46), 12, Some(COVER_BG), None);
+            ikon_ukuran(hdc, 0, 43, 67, 22, ABU, COVER_BG);
         }
     }
-    teks(hdc, &m.judul, rect(70, 41, 300, 20), 15, true, PUTIH, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    teks_bobot(hdc, &m.artis, rect(70, 61, 300, 16), 12, 500, ABU, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    teks(hdc, &m.judul, rect(78, 48, 300, 22), 16, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    teks_bobot(hdc, &m.artis, rect(78, 70, 300, 18), 12, 500, ABU, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     // eq kecil kanan atas area musik
     if m.main {
         for i in 0..4 {
@@ -1527,29 +1517,29 @@ fn tab_musik(app: &mut App, hdc: HDC) {
     if aktif.is_empty() {
         teks(hdc, "lirik belum ketemu", rect(20, 92, 400, 18), 12, false, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
     } else {
-        teks(hdc, &aktif, rect(20, 83, 400, 22), 17, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        teks(hdc, &aktif, rect(20, 96, 400, 26), 20, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         let bawah = if app.data.settings.terjemah_lirik {
             app.terjemah_cache.get(&aktif).cloned().unwrap_or_else(|| berikut.clone())
         } else {
             berikut.clone()
         };
-        teks_bobot(hdc, &bawah, rect(20, 106, 400, 16), 12, 500, ABU, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        teks_bobot(hdc, &bawah, rect(20, 122, 400, 16), 12, 500, ABU, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
 
     // progres tipis 3px + waktu kecil
-    kotak_bulat(hdc, rect(20, 126, 400, 3), 2, Some(ABU_GELAP), None);
+    kotak_bulat(hdc, rect(20, 142, 400, 3), 2, Some(ABU_GELAP), None);
     if m.durasi > 0.0 {
         let lebar = ((posisi / m.durasi).clamp(0.0, 1.0) * 400.0) as i32;
         if lebar > 0 {
-            kotak_bulat(hdc, rect(20, 126, lebar.max(3), 3), 2, Some(PUTIH), None);
+            kotak_bulat(hdc, rect(20, 142, lebar.max(3), 3), 2, Some(PUTIH), None);
         }
     }
-    app.hits.push((rect(16, 118, 408, 18), Aksi::Seek));
-    teks_bobot(hdc, &fmt_waktu(posisi), rect(20, 131, 50, 14), 11, 500, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
-    teks_bobot(hdc, &fmt_waktu(m.durasi), rect(370, 131, 50, 14), 11, 500, ABU_REDUP, DT_RIGHT | DT_SINGLELINE);
+    app.hits.push((rect(16, 134, 408, 14), Aksi::Seek));
+    teks_bobot(hdc, &fmt_waktu(posisi), rect(20, 147, 50, 14), 11, 500, ABU_REDUP, DT_LEFT | DT_SINGLELINE);
+    teks_bobot(hdc, &fmt_waktu(m.durasi), rect(370, 147, 50, 14), 11, 500, ABU_REDUP, DT_RIGHT | DT_SINGLELINE);
 
     // kontrol polos tengah: prev / pause-play / next, tanpa lingkaran
-    let cy = 160;
+    let cy = 176;
     for (i, aksi) in [Aksi::Prev, Aksi::ToggleMusik, Aksi::Next].iter().enumerate() {
         let cx = 180 + i as i32 * 40;
         let jenis = match i {
@@ -1578,6 +1568,7 @@ fn tab_lirik(app: &mut App, hdc: HDC) {
         teks(hdc, "lirik belum ada, puter lagu dulu", rect(20, 130, 400, 18), 13, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
         return;
     }
+    teks(hdc, &jam_sekarang().0, rect(20, 42, 60, 18), 13, true, PUTIH, DT_LEFT | DT_SINGLELINE);
     teks_bobot(hdc, &m.judul, rect(70, 40, 300, 18), 13, 500, ABU, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     let aktif = baris.iter().rposition(|(t, _)| *t <= posisi).unwrap_or(0);
     let mulai = aktif.saturating_sub(3);
@@ -2058,11 +2049,11 @@ fn tick(app: &mut App) {
     app.terakhir_tick = sekarang;
 
     // animasi buka/tutup berbasis waktu nyata, bukan langkah per tick:
-    // 380ms penuh, di 16ms per frame jadi sekitar 24 frame mulus.
+    // 320ms penuh, di 16ms per frame jadi sekitar 24 frame mulus.
     let target = if app.terbuka { 1.0 } else { 0.0 };
     let mut bergerak = false;
     if (app.anim - target).abs() > 0.001 {
-        let langkah = dt / 0.38;
+        let langkah = dt / 0.32;
         app.anim = if app.anim < target {
             (app.anim + langkah).min(target)
         } else {
