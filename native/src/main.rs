@@ -12,13 +12,16 @@ use media::Media;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+use windows::Win32::UI::HiDpi::{
+    GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const WM_TRAY: u32 = WM_APP + 1;
@@ -28,7 +31,10 @@ const TIMER_LAMBAT: usize = 2;
 
 const LEBAR_PANEL: i32 = 380;
 const TINGGI_PANEL: i32 = 230;
-const TINGGI_NOTCH: i32 = 36;
+const TINGGI_NOTCH: i32 = 38;
+const NAMA_TAB: [&str; 9] = [
+    "musik", "lirik", "fokus", "minum", "todo", "shelf", "catatan", "notif", "setting",
+];
 
 fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16)
@@ -67,7 +73,15 @@ struct App {
     anim: f32, // 0 notch, 1 panel
     tab: usize,
     di_dalam: bool,
-    hitung_keluar: u32,
+    keluar_sejak: Option<Instant>,
+    lebar_notch_anim: f32,
+    lebar_notch_target_terakhir: f32,
+    timer_ms: u32,
+    terakhir_tick: Instant,
+    ukuran_terpasang: (i32, i32),
+    skala: f32,
+    hover_tab: Option<usize>,
+    tanda_terakhir: String,
     media: Arc<Mutex<Media>>,
     lirik: Arc<Mutex<Lirik>>,
     data: Data,
@@ -85,11 +99,19 @@ struct App {
     autostart: bool,
 }
 
-fn lebar_notch(app: &App) -> i32 {
+fn lebar_notch_target(app: &App) -> i32 {
     let m = app.media.lock().map(|m| m.clone()).unwrap_or_default();
     let teks = teks_notch(app, &m);
-    let lebar = 110 + (teks.chars().count() as i32) * 7;
-    lebar.clamp(200, 560)
+    let kanan = if app.data.settings.tampil_baterai && app.baterai.is_some() {
+        76
+    } else {
+        16
+    };
+    // 34 = ruang eq/titik kiri sampai awal teks.
+    let lebar = 34 + lebar_teks(&teks, 15, true) + kanan;
+    let layar = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let maks = ((layar as f32 / app.skala.max(0.5)) as i32 - 40).clamp(320, 640);
+    lebar.clamp(210, maks)
 }
 
 fn teks_notch(app: &App, m: &Media) -> String {
@@ -123,17 +145,29 @@ fn jam_sekarang() -> (String, String, String) {
     )
 }
 
-fn ukuran_sekarang(app: &App) -> (i32, i32) {
+fn ukuran_logis(app: &App) -> (i32, i32) {
     let t = app.anim.clamp(0.0, 1.0);
-    // ease-out cubic
-    let e = 1.0 - (1.0 - t).powi(3);
-    let w = lebar_notch(app) as f32 + (LEBAR_PANEL as f32 - lebar_notch(app) as f32) * e;
+    // smootherstep: mulai dan berhenti sama-sama halus, buka maupun tutup.
+    let e = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    let w = app.lebar_notch_anim + (LEBAR_PANEL as f32 - app.lebar_notch_anim) * e;
     let h = TINGGI_NOTCH as f32 + (TINGGI_PANEL as f32 - TINGGI_NOTCH as f32) * e;
     (w.round() as i32, h.round() as i32)
 }
 
-fn pasang_posisi(app: &App) {
+fn ukuran_sekarang(app: &App) -> (i32, i32) {
+    let (w, h) = ukuran_logis(app);
+    (
+        (w as f32 * app.skala).round() as i32,
+        (h as f32 * app.skala).round() as i32,
+    )
+}
+
+fn pasang_posisi(app: &mut App, paksa: bool) {
     let (w, h) = ukuran_sekarang(app);
+    if !paksa && app.ukuran_terpasang == (w, h) {
+        return;
+    }
+    app.ukuran_terpasang = (w, h);
     let layar = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let x = (layar - w) / 2;
     unsafe {
@@ -147,7 +181,7 @@ fn pasang_posisi(app: &App) {
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
         // Sudut atas siku, bawah membulat: gabung rect atas + round rect.
-        let r = if app.anim > 0.5 { 18 } else { 16 };
+        let r = ((if app.anim > 0.5 { 18 } else { 16 }) as f32 * app.skala).round() as i32;
         let bulat = CreateRoundRectRgn(0, 0, w + 1, h + 1, r * 2, r * 2);
         let atas = CreateRectRgn(0, 0, w, r);
         let gabung = CreateRectRgn(0, 0, 0, 0);
@@ -238,24 +272,58 @@ fn lingkaran(hdc: HDC, cx: i32, cy: i32, r: i32, isi: Option<COLORREF>, garis_w:
 }
 
 fn font(ukuran: i32, tebal: bool) -> HFONT {
-    let nama = wide("Segoe UI");
+    // Cache per (ukuran, tebal): bikin font tiap teks tiap frame itu
+    // yang bikin animasi berat. Font cache hidup selama aplikasi jalan.
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    thread_local! {
+        static CACHE: RefCell<HashMap<(i32, bool), isize>> = RefCell::new(HashMap::new());
+    }
+    CACHE.with(|c| {
+        if let Some(v) = c.borrow().get(&(ukuran, tebal)) {
+            return HFONT(*v as *mut core::ffi::c_void);
+        }
+        let nama = wide("Segoe UI");
+        let f = unsafe {
+            CreateFontW(
+                -ukuran,
+                0,
+                0,
+                0,
+                if tebal { 600 } else { 400 },
+                0,
+                0,
+                0,
+                1, // DEFAULT_CHARSET
+                4, // OUT_TT_PRECIS
+                0, // CLIP_DEFAULT_PRECIS
+                5, // CLEARTYPE_QUALITY
+                0, // DEFAULT_PITCH | FF_DONTCARE
+                PCWSTR(nama.as_ptr()),
+            )
+        };
+        c.borrow_mut().insert((ukuran, tebal), f.0 as isize);
+        f
+    })
+}
+
+fn lebar_teks(s: &str, ukuran: i32, tebal: bool) -> i32 {
     unsafe {
-        CreateFontW(
-            -ukuran,
-            0,
-            0,
-            0,
-            if tebal { 600 } else { 400 },
-            0,
-            0,
-            0,
-            1, // DEFAULT_CHARSET
-            0,
-            0,
-            5, // CLEARTYPE_QUALITY
-            0,
-            PCWSTR(nama.as_ptr()),
-        )
+        let hdc = GetDC(None);
+        if hdc.is_invalid() {
+            return s.chars().count() as i32 * ukuran / 2;
+        }
+        let lama = SelectObject(hdc, font(ukuran, tebal));
+        let w = wide(s);
+        let mut sz = SIZE::default();
+        let ok = GetTextExtentPoint32W(hdc, &w, &mut sz).as_bool();
+        SelectObject(hdc, lama);
+        ReleaseDC(None, hdc);
+        if ok {
+            sz.cx
+        } else {
+            s.chars().count() as i32 * ukuran / 2
+        }
     }
 }
 
@@ -268,7 +336,7 @@ fn teks(hdc: HDC, s: &str, mut r: RECT, ukuran: i32, tebal: bool, warna: COLORRE
         let mut w = wide(s);
         DrawTextW(hdc, &mut w, &mut r, format);
         SelectObject(hdc, lama);
-        let _ = DeleteObject(f);
+        // font dari cache, jangan dihapus
     }
 }
 
@@ -401,7 +469,7 @@ fn gambar_baterai(hdc: HDC, x: i32, cy: i32, persen: u8, cas: bool) {
     teks(
         hdc,
         &format!("{persen}%"),
-        rect(x + 12, cy - 8, 36, 16),
+        rect(x + 12, cy - 8, 32, 16),
         12,
         false,
         ABU,
@@ -446,16 +514,16 @@ fn gambar_notch(app: &mut App, hdc: HDC, w: i32, h: i32) {
     }
     let teks_notch = teks_notch(app, &m);
     let kanan = if app.data.settings.tampil_baterai && app.baterai.is_some() {
-        74
+        76
     } else {
-        14
+        16
     };
     teks(
         hdc,
-        &potong(&teks_notch, 64),
+        &teks_notch,
         rect(34, 0, w - 34 - kanan, h),
-        14,
-        false,
+        15,
+        true,
         PUTIH,
         DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
     );
@@ -471,24 +539,37 @@ fn gambar_panel(app: &mut App, hdc: HDC) {
     // header: jam + tanggal kiri
     teks(hdc, &jam, rect(14, 6, 76, 20), 16, true, PUTIH, DT_LEFT | DT_SINGLELINE);
     teks(hdc, &tanggal, rect(14, 26, 86, 14), 11, false, ABU, DT_LEFT | DT_SINGLELINE);
-    // tab ikon tengah
-    let mulai_x = 104;
+    // tab ikon tengah (ikon saja sesuai permintaan, label kecil di bawahnya)
+    let mulai_x = 94;
     for tab in 0..9 {
-        let r = rect(mulai_x + tab as i32 * 26, 8, 24, 26);
+        let r = rect(mulai_x + tab as i32 * 25, 6, 24, 26);
         if tab == app.tab {
-            kotak_bulat(hdc, r, 8, Some(rgb(38, 38, 38)), None);
+            kotak_bulat(hdc, r, 8, Some(rgb(42, 42, 42)), None);
         }
         ikon(hdc, tab, r.left + 12, r.top + 13, if tab == app.tab { PUTIH } else { ABU });
         app.hits.push((r, Aksi::Tab(tab)));
     }
-    // baterai + kecilkan kanan atas
+    // label fitur: yang lagi di-hover, kalau tidak ada ya tab aktif.
+    // biar jelas lagi di fitur apa tanpa nama permanen di semua ikon.
+    let label_tab = app.hover_tab.unwrap_or(app.tab);
+    let cx_label = mulai_x + label_tab as i32 * 25 + 12;
+    teks(
+        hdc,
+        NAMA_TAB[label_tab],
+        rect(cx_label - 30, 33, 60, 14),
+        11,
+        true,
+        if app.hover_tab.is_some() && app.hover_tab != Some(app.tab) { ABU } else { TEAL },
+        DT_CENTER | DT_SINGLELINE,
+    );
+    // baterai kanan atas, tidak lagi ketimpa ikon tab
     if app.data.settings.tampil_baterai {
         if let Some((persen, cas)) = app.baterai {
-            gambar_baterai(hdc, LEBAR_PANEL - 58, 20, persen, cas);
+            gambar_baterai(hdc, LEBAR_PANEL - 48, 18, persen, cas);
         }
     }
-    let r_kecil = rect(LEBAR_PANEL - 22, 34, 16, 12);
-    garis(hdc, r_kecil.left + 3, 40, r_kecil.left + 13, 40, ABU, 2);
+    let r_kecil = rect(LEBAR_PANEL - 24, 32, 18, 14);
+    garis(hdc, r_kecil.left + 3, 39, r_kecil.left + 15, 39, ABU, 2);
     app.hits.push((r_kecil, Aksi::Kecilkan));
 
     match app.tab {
@@ -514,8 +595,8 @@ fn tab_musik(app: &mut App, hdc: HDC) {
     kotak_bulat(hdc, rect(16, 52, 44, 44), 8, Some(rgb(32, 32, 32)), None);
     ikon(hdc, 0, 38, 74, TEAL);
     if m.ada && !m.judul.is_empty() {
-        teks(hdc, &potong(&m.judul, 34), rect(70, 52, 294, 20), 16, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-        teks(hdc, &potong(&m.artis, 40), rect(70, 74, 294, 16), 13, false, ABU, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        teks(hdc, &m.judul, rect(70, 50, 294, 22), 17, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        teks(hdc, &m.artis, rect(70, 74, 294, 18), 14, false, ABU, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
     } else {
         teks(hdc, "tidak ada lagu", rect(70, 58, 294, 20), 15, true, PUTIH, DT_LEFT | DT_SINGLELINE);
         teks(hdc, "putar lagu di aplikasi musik apa pun", rect(70, 80, 294, 16), 12, false, ABU, DT_LEFT | DT_SINGLELINE);
@@ -534,8 +615,8 @@ fn tab_musik(app: &mut App, hdc: HDC) {
         (String::new(), String::new())
     };
     if !aktif.is_empty() {
-        teks(hdc, &potong(&aktif, 46), rect(16, 106, 348, 20), 15, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-        teks(hdc, &potong(&berikut, 52), rect(16, 128, 348, 16), 12, false, ABU, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        teks(hdc, &aktif, rect(16, 104, 348, 24), 17, true, PUTIH, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        teks(hdc, &berikut, rect(16, 130, 348, 18), 13, false, ABU, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
     // progres
     let bar = rect(16, 152, 348, 5);
@@ -548,7 +629,7 @@ fn tab_musik(app: &mut App, hdc: HDC) {
     teks(hdc, &fmt_waktu(posisi), rect(16, 160, 60, 14), 11, false, ABU, DT_LEFT | DT_SINGLELINE);
     teks(hdc, &fmt_waktu(m.durasi), rect(304, 160, 60, 14), 11, false, ABU, DT_RIGHT | DT_SINGLELINE);
     // kontrol
-    let cy = 200;
+    let cy = 196;
     for (i, aksi) in [Aksi::Prev, Aksi::ToggleMusik, Aksi::Next].iter().enumerate() {
         let cx = 150 + i as i32 * 40;
         let utama = i == 1;
@@ -576,6 +657,12 @@ fn tab_musik(app: &mut App, hdc: HDC) {
                 garis(hdc, cx + 2, cy, cx - 6, cy + 6, warna, 2);
             }
         }
+        let label = match i {
+            0 => "sebelum",
+            1 => if m.main { "jeda" } else { "putar" },
+            _ => "berikut",
+        };
+        teks(hdc, label, rect(cx - 30, cy + 18, 60, 13), 10, false, ABU, DT_CENTER | DT_SINGLELINE);
         app.hits.push((rect(cx - 18, cy - 18, 36, 36), *aksi));
     }
 }
@@ -592,13 +679,13 @@ fn tab_lirik(app: &mut App, hdc: HDC) {
     let aktif = baris.iter().rposition(|(t, _)| *t <= posisi).unwrap_or(0);
     let mulai = aktif.saturating_sub(2);
     for (n, i) in (mulai..baris.len().min(mulai + 6)).enumerate() {
-        let y = 56 + n as i32 * 28;
+        let y = 52 + n as i32 * 29;
         let (ukuran, tebal, warna) = if i == aktif {
-            (17, true, PUTIH)
+            (19, true, PUTIH)
         } else {
-            (13, false, ABU)
+            (14, false, ABU)
         };
-        teks(hdc, &potong(&baris[i].1, 44), rect(16, y, 348, 24), ukuran, tebal, warna, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        teks(hdc, &baris[i].1, rect(16, y, 348, 26), ukuran, tebal, warna, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
 }
 
@@ -689,7 +776,7 @@ fn tab_todo(app: &mut App, hdc: HDC) {
             hdc,
             &potong(teks_todo, 40),
             rect(42, y, 290, 20),
-            14,
+            15,
             false,
             if *selesai { ABU } else { PUTIH },
             DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
@@ -708,7 +795,7 @@ fn tab_todo(app: &mut App, hdc: HDC) {
         hdc,
         &potong(&tampil, 48),
         rect(24, 196, 332, 26),
-        13,
+        14,
         false,
         if app.input.is_empty() { ABU } else { PUTIH },
         DT_LEFT | DT_SINGLELINE | DT_VCENTER,
@@ -739,7 +826,7 @@ fn tab_shelf(app: &mut App, hdc: HDC) {
         let y = 52 + i as i32 * 28;
         ikon(hdc, 6, 26, y + 12, TEAL);
         let nama = jalur.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        teks(hdc, &potong(&nama, 42), rect(44, y, 320, 24), 14, false, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        teks(hdc, &potong(&nama, 42), rect(44, y, 320, 24), 15, false, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         app.hits.push((rect(12, y, 356, 26), Aksi::ShelfBuka(i)));
     }
 }
@@ -755,7 +842,7 @@ fn tab_catatan(app: &mut App, hdc: HDC) {
         hdc,
         &isi,
         rect(26, 58, 328, 124),
-        14,
+        15,
         false,
         if app.data.catatan.is_empty() { ABU } else { PUTIH },
         DT_LEFT | DT_WORDBREAK,
@@ -771,7 +858,7 @@ fn tab_notif(app: &mut App, hdc: HDC) {
     for (i, n) in app.notif.iter().rev().take(5).enumerate() {
         let y = 54 + i as i32 * 28;
         lingkaran(hdc, 24, y + 10, 4, Some(TEAL), None, 1);
-        teks(hdc, &potong(n, 44), rect(38, y, 326, 20), 13, false, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        teks(hdc, &potong(n, 44), rect(38, y, 326, 20), 14, false, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
     let r = rect(16, 192, 130, 30);
     tombol(hdc, r, "bersihkan", false);
@@ -790,8 +877,17 @@ fn tab_setting(app: &mut App, hdc: HDC) {
         (format!("target minum: {} ml", s.target_minum), false),
     ];
     for (i, (label, aktif)) in baris.iter().enumerate() {
-        let y = 48 + i as i32 * 25;
-        teks(hdc, label, rect(16, y, 280, 20), 13, false, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        let y = 50 + i as i32 * 25;
+        teks(hdc, label, rect(16, y, 258, 20), 14, false, PUTIH, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        teks(
+            hdc,
+            if i < 5 { if *aktif { "nyala" } else { "mati" } } else { "ubah" },
+            rect(276, y, 42, 20),
+            11,
+            false,
+            if *aktif { TEAL } else { ABU },
+            DT_RIGHT | DT_SINGLELINE | DT_VCENTER,
+        );
         if i < 5 {
             // toggle pill
             let r = rect(322, y + 1, 40, 20);
@@ -811,12 +907,17 @@ fn buka(app: &mut App, pin: bool) {
     if pin {
         app.pin = true;
     }
+    app.terakhir_tick = Instant::now();
+    atur_timer(app);
     gambar_ulang(app);
 }
 
 fn tutup(app: &mut App) {
     app.terbuka = false;
     app.pin = false;
+    app.hover_tab = None;
+    app.terakhir_tick = Instant::now();
+    atur_timer(app);
     gambar_ulang(app);
 }
 
@@ -941,7 +1042,7 @@ fn sembunyi_tampil(app: &mut App) {
         let _ = ShowWindow(app.hwnd, if app.tersembunyi { SW_HIDE } else { SW_SHOWNA });
     }
     if !app.tersembunyi {
-        pasang_posisi(app);
+        pasang_posisi(app, true);
     }
 }
 
@@ -961,36 +1062,124 @@ fn layar_penuh() -> bool {
     }
 }
 
+fn sedang_animasi(app: &App) -> bool {
+    let target = if app.terbuka { 1.0 } else { 0.0 };
+    (app.anim - target).abs() > 0.001
+        || (app.lebar_notch_anim - app.lebar_notch_target_terakhir).abs() > 0.5
+}
+
+// Timer cepat 16ms hanya saat animasi; idle melambat biar hemat.
+fn atur_timer(app: &mut App) {
+    let m = media_klon(app);
+    let mau = if sedang_animasi(app) {
+        16
+    } else if !app.terbuka && m.ada && m.main {
+        200 // eq bars + cek ganti lirik notch
+    } else if app.terbuka && ((app.tab <= 1 && m.ada && m.main) || app.pomo_jalan) {
+        250 // progres lagu / lirik panel / pomodoro
+    } else {
+        500
+    };
+    if mau != app.timer_ms {
+        app.timer_ms = mau;
+        unsafe {
+            SetTimer(app.hwnd, TIMER_TICK, mau, None);
+        }
+    }
+}
+
+// Sidik isi layar: repaint idle hanya kalau yang tampil benar-benar berubah.
+fn tanda_layar(app: &App) -> String {
+    let m = media_klon(app);
+    let (jam, _, _) = jam_sekarang();
+    let lirik_aktif = app
+        .lirik
+        .lock()
+        .ok()
+        .and_then(|l| l.aktif(m.posisi_sekarang()).map(|i| l.baris[i].1.clone()))
+        .unwrap_or_default();
+    format!(
+        "{}|{}|{}|{}|{}|{:?}|{}|{}|{}|{}|{}|{}",
+        app.terbuka,
+        app.tab,
+        jam,
+        m.judul,
+        m.main,
+        app.baterai,
+        lirik_aktif,
+        m.posisi_sekarang() as i64,
+        app.pomo_sisa,
+        app.pomo_jalan,
+        app.data.minum_ml,
+        app.notif.len()
+    )
+}
+
 fn tick(app: &mut App) {
     app.tick += 1;
-    // animasi buka/tutup
+    let sekarang = Instant::now();
+    let dt = sekarang
+        .duration_since(app.terakhir_tick)
+        .as_secs_f32()
+        .clamp(0.001, 0.05);
+    app.terakhir_tick = sekarang;
+
+    // animasi buka/tutup berbasis waktu nyata, bukan langkah per tick:
+    // 340ms penuh, di 16ms per frame jadi sekitar 21 frame mulus.
     let target = if app.terbuka { 1.0 } else { 0.0 };
+    let mut bergerak = false;
     if (app.anim - target).abs() > 0.001 {
-        let langkah = 0.09;
+        let langkah = dt / 0.34;
         app.anim = if app.anim < target {
             (app.anim + langkah).min(target)
         } else {
             (app.anim - langkah).max(target)
         };
-        pasang_posisi(app);
-        gambar_ulang(app);
-    } else if app.anim < 0.55 {
-        // notch: lebar ngikutin lirik, eq bergerak
-        pasang_posisi(app);
-        gambar_ulang(app);
-    } else {
-        gambar_ulang(app);
+        bergerak = true;
     }
-    // hover keluar -> tutup setelah jeda, kecuali di-pin klik
+    // lebar notch meluncur ke lebar lirik baru, tidak lompat.
+    let lebar_target = lebar_notch_target(app) as f32;
+    app.lebar_notch_target_terakhir = lebar_target;
+    if (app.lebar_notch_anim - lebar_target).abs() > 0.5 {
+        let faktor = (dt * 14.0).min(1.0);
+        app.lebar_notch_anim += (lebar_target - app.lebar_notch_anim) * faktor;
+        if (app.lebar_notch_anim - lebar_target).abs() <= 0.5 {
+            app.lebar_notch_anim = lebar_target;
+        }
+        bergerak = true;
+    }
+    if bergerak {
+        pasang_posisi(app, false);
+        gambar_ulang(app);
+        app.tanda_terakhir = tanda_layar(app);
+    } else {
+        // idle: repaint hanya kalau isi berubah (lirik ganti, progres
+        // jalan, jam ganti menit, eq bars bergerak).
+        let mut tanda = tanda_layar(app);
+        if !app.terbuka {
+            let m = media_klon(app);
+            if m.ada && m.main {
+                tanda.push_str(&format!("|eq{}", app.tick % 5));
+            }
+        }
+        if tanda != app.tanda_terakhir {
+            app.tanda_terakhir = tanda;
+            pasang_posisi(app, false);
+            gambar_ulang(app);
+        }
+    }
+    // hover keluar -> tutup setelah 600ms, kecuali di-pin klik
     if app.terbuka && !app.pin && !app.di_dalam {
-        app.hitung_keluar += 1;
-        if app.hitung_keluar > 12 {
-            // 12 * 50ms = 600ms
-            tutup(app);
-            app.hitung_keluar = 0;
+        match app.keluar_sejak {
+            None => app.keluar_sejak = Some(sekarang),
+            Some(t) if t.elapsed() >= Duration::from_millis(600) => {
+                app.keluar_sejak = None;
+                tutup(app);
+            }
+            _ => {}
         }
     } else {
-        app.hitung_keluar = 0;
+        app.keluar_sejak = None;
     }
     // pomodoro
     if app.pomo_jalan {
@@ -1009,6 +1198,7 @@ fn tick(app: &mut App) {
             }
         }
     }
+    atur_timer(app);
 }
 
 fn tick_lambat(app: &mut App) {
@@ -1042,7 +1232,7 @@ fn tick_lambat(app: &mut App) {
             unsafe {
                 let _ = ShowWindow(app.hwnd, SW_SHOWNA);
             }
-            pasang_posisi(app);
+            pasang_posisi(app, true);
         }
     }
 }
@@ -1132,13 +1322,28 @@ unsafe extern "system" fn wnd_proc(
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut ps);
-            let (w, h) = ukuran_sekarang(app);
-            // double buffer biar tidak flicker
+            let (w, h) = ukuran_logis(app);
+            let (fw, fh) = ukuran_sekarang(app);
+            // double buffer biar tidak flicker; digambar di koordinat
+            // logis tapi bitmap-nya fisik sesuai skala DPI, jadi teks
+            // tetap tajam di scaling Windows 125%/150%.
             let mem = CreateCompatibleDC(hdc);
-            let bmp = CreateCompatibleBitmap(hdc, w, h);
+            let bmp = CreateCompatibleBitmap(hdc, fw, fh);
             let bmp_lama = SelectObject(mem, bmp);
+            if (app.skala - 1.0).abs() > 0.01 {
+                SetGraphicsMode(mem, GM_ADVANCED);
+                let xf = XFORM {
+                    eM11: app.skala,
+                    eM12: 0.0,
+                    eM21: 0.0,
+                    eM22: app.skala,
+                    eDx: 0.0,
+                    eDy: 0.0,
+                };
+                let _ = SetWorldTransform(mem, &xf);
+            }
             gambar(app, mem, w, h);
-            let _ = BitBlt(hdc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+            let _ = StretchBlt(hdc, 0, 0, fw, fh, mem, 0, 0, w, h, SRCCOPY);
             SelectObject(mem, bmp_lama);
             let _ = DeleteObject(bmp);
             let _ = DeleteDC(mem);
@@ -1155,6 +1360,27 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
+            let mx = ((lparam.0 & 0xffff) as i16 as f32 / app.skala) as i32;
+            let my = (((lparam.0 >> 16) & 0xffff) as i16 as f32 / app.skala) as i32;
+            let hover = if app.anim >= 0.55 {
+                app.hits
+                    .iter()
+                    .rev()
+                    .find(|(r, a)| {
+                        matches!(a, Aksi::Tab(_))
+                            && mx >= r.left && mx < r.right && my >= r.top && my < r.bottom
+                    })
+                    .and_then(|(_, a)| match a {
+                        Aksi::Tab(t) => Some(*t),
+                        _ => None,
+                    })
+            } else {
+                None
+            };
+            if hover != app.hover_tab {
+                app.hover_tab = hover;
+                gambar_ulang(app);
+            }
             if !app.di_dalam {
                 app.di_dalam = true;
                 let mut tme = TRACKMOUSEEVENT {
@@ -1172,11 +1398,24 @@ unsafe extern "system" fn wnd_proc(
         }
         WM_MOUSELEAVE => {
             app.di_dalam = false;
+            if app.hover_tab.is_some() {
+                app.hover_tab = None;
+                gambar_ulang(app);
+            }
+            LRESULT(0)
+        }
+        WM_DPICHANGED => {
+            let dpi = (wparam.0 & 0xffff) as u32;
+            if dpi > 0 {
+                app.skala = dpi as f32 / 96.0;
+                pasang_posisi(app, true);
+                gambar_ulang(app);
+            }
             LRESULT(0)
         }
         WM_LBUTTONDOWN => {
-            let x = (lparam.0 & 0xffff) as i16 as i32;
-            let y = ((lparam.0 >> 16) & 0xffff) as i16 as i32;
+            let x = ((lparam.0 & 0xffff) as i16 as f32 / app.skala) as i32;
+            let y = (((lparam.0 >> 16) & 0xffff) as i16 as f32 / app.skala) as i32;
             let _ = SetFocus(hwnd);
             tangani_klik(app, x, y);
             LRESULT(0)
@@ -1276,7 +1515,15 @@ fn main() {
         anim: 0.0,
         tab: 0,
         di_dalam: false,
-        hitung_keluar: 0,
+        keluar_sejak: None,
+        lebar_notch_anim: 240.0,
+        lebar_notch_target_terakhir: 240.0,
+        timer_ms: 500,
+        terakhir_tick: Instant::now(),
+        ukuran_terpasang: (0, 0),
+        skala: 1.0,
+        hover_tab: None,
+        tanda_terakhir: String::new(),
         media: media_slot,
         lirik: lirik_slot,
         data: data_awal,
@@ -1295,6 +1542,9 @@ fn main() {
     });
 
     unsafe {
+        // Tanpa ini Windows men-stretch bitmap notch di scaling
+        // 125%/150% dan font-nya blur.
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let instance = GetModuleHandleW(None).unwrap_or_default();
         let kelas = wide("ArusinIslandNative");
         let judul = wide("Arusin Island");
@@ -1325,10 +1575,16 @@ fn main() {
         )
         .expect("gagal bikin jendela notch");
         app.hwnd = hwnd;
-        pasang_posisi(&app);
+        let dpi = GetDpiForWindow(hwnd);
+        if dpi > 0 {
+            app.skala = dpi as f32 / 96.0;
+        }
+        app.lebar_notch_anim = lebar_notch_target(&app) as f32;
+        app.lebar_notch_target_terakhir = app.lebar_notch_anim;
+        pasang_posisi(&mut app, true);
         let _ = ShowWindow(hwnd, SW_SHOWNA);
         tray_tambah(hwnd);
-        SetTimer(hwnd, TIMER_TICK, 50, None);
+        SetTimer(hwnd, TIMER_TICK, 500, None);
         SetTimer(hwnd, TIMER_LAMBAT, 1000, None);
 
         let mut msg = MSG::default();
