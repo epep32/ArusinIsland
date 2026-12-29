@@ -37,9 +37,15 @@ sendiri dari nol, tidak menyalin kode keduanya.
 - Transfer file HP lewat WiFi lokal (port 47821, maks 200 MB) dan
   MCP bridge HTTP JSON (port 47822, tool status_arusin); keduanya
   default mati, server hanya jalan kalau toggle-nya nyala.
-- Setting sidebar kategori tersimpan: hover, autostart, baterai,
-  fullscreen, privasi, HUD, cek update, MCP, monitor, mascot, lirik,
-  terjemahan, durasi fokus, target minum, transfer HP.
+- Setting jendela terpisah gaya luna-land: sidebar Dynamic Island /
+  Transfer HP / AI Agent / Pembaruan / Panduan, kartu toggle bahasa
+  Indonesia (ID/EN), pilihan Dynamic Pill melayang vs Flush Notch
+  nempel tepi atas yang benar-benar berfungsi, HUD Island, lirik
+  sinkron, terjemahan, tanggal di jam idle, pantau unduhan di pill,
+  mengecil otomatis (klik 2x / jendela penuh jadi tipis), sembunyi
+  saat fullscreen, notifikasi island, jalankan saat Windows nyala,
+  layar tampilan multi-monitor, durasi fokus 15/25/45/50, tombol
+  Buka Island. Semua tersimpan.
 - Tray icon: tampil/sembunyi, setting, keluar.
 
 ## Belum masuk versi native

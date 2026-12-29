@@ -18,6 +18,13 @@ pub struct Settings {
     pub mcp_bridge: bool,
     pub mascot: bool,
     pub monitor: usize,
+    // Gaya luna-land: Dynamic Pill melayang vs Flush Notch nempel.
+    pub flush_notch: bool,
+    pub tanggal_idle: bool,
+    pub pantau_unduhan: bool,
+    pub mengecil_otomatis: bool,
+    pub notifikasi_island: bool,
+    pub bahasa_en: bool,
 }
 
 impl Default for Settings {
@@ -38,6 +45,12 @@ impl Default for Settings {
             mcp_bridge: false,
             mascot: false,
             monitor: 0,
+            flush_notch: false,
+            tanggal_idle: false,
+            pantau_unduhan: true,
+            mengecil_otomatis: false,
+            notifikasi_island: true,
+            bahasa_en: false,
         }
     }
 }
@@ -105,6 +118,12 @@ pub fn muat() -> Data {
             "mcp_bridge" => data.settings.mcp_bridge = nilai == "1",
             "mascot" => data.settings.mascot = nilai == "1",
             "monitor" => data.settings.monitor = nilai.parse().unwrap_or(0),
+            "flush_notch" => data.settings.flush_notch = nilai == "1",
+            "tanggal_idle" => data.settings.tanggal_idle = nilai == "1",
+            "pantau_unduhan" => data.settings.pantau_unduhan = nilai == "1",
+            "mengecil_otomatis" => data.settings.mengecil_otomatis = nilai == "1",
+            "notifikasi_island" => data.settings.notifikasi_island = nilai == "1",
+            "bahasa_en" => data.settings.bahasa_en = nilai == "1",
             "minum_ml" => data.minum_ml = nilai.parse().unwrap_or(0),
             "minum_tanggal" => data.minum_tanggal = nilai.to_string(),
             "catatan" => data.catatan = unescape(nilai),
@@ -137,6 +156,12 @@ pub fn simpan(data: &Data) {
     isi += &format!("mcp_bridge={}\n", s.mcp_bridge as u8);
     isi += &format!("mascot={}\n", s.mascot as u8);
     isi += &format!("monitor={}\n", s.monitor);
+    isi += &format!("flush_notch={}\n", s.flush_notch as u8);
+    isi += &format!("tanggal_idle={}\n", s.tanggal_idle as u8);
+    isi += &format!("pantau_unduhan={}\n", s.pantau_unduhan as u8);
+    isi += &format!("mengecil_otomatis={}\n", s.mengecil_otomatis as u8);
+    isi += &format!("notifikasi_island={}\n", s.notifikasi_island as u8);
+    isi += &format!("bahasa_en={}\n", s.bahasa_en as u8);
     isi += &format!("minum_ml={}\n", data.minum_ml);
     isi += &format!("minum_tanggal={}\n", data.minum_tanggal);
     isi += &format!("catatan={}\n", escape(&data.catatan));
