@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arusin Island. — notch dynamic island buat Windows</title>
+<meta name="description" content="Arusin Island: notch dynamic island buat Windows. Lirik sinkron SMTC + LRCLIB, hover expand, tab musik, lirik, fokus, minum, to-do, shelf, catatan, setting sidebar, mode mascot dan minimal, indikator baterai. Bagian dari ekosistem Arusin di aruss.my.id.">
+<style>
+:root{--bg:#161a1e;--panel:#20242a;--teal:#35c4b5;--teal2:#0f766e;--fg:#e8ecef;--mut:#9aa3ab;--line:#2b323a;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth}
+body{font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);overflow-x:hidden}
+a{color:inherit}
+.wrap{max-width:1020px;margin:auto;padding:0 20px}
+.flow{position:fixed;inset:auto 0 0 0;height:46vh;pointer-events:none;opacity:.55;z-index:0}
+.flow path{fill:none;stroke-linecap:round;stroke-dasharray:14 22;animation:arus 7s linear infinite}
+.flow path:nth-child(1){stroke:var(--teal);stroke-width:3}
+.flow path:nth-child(2){stroke:#24998c;stroke-width:2.4;animation-duration:9s}
+.flow path:nth-child(3){stroke:#177a6f;stroke-width:1.8;animation-duration:11s}
+.flow path:nth-child(4){stroke:var(--teal2);stroke-width:1.2;animation-duration:13s}
+@keyframes arus{to{stroke-dashoffset:-360}}
+header,main,footer{position:relative;z-index:1}
+nav{display:flex;justify-content:space-between;align-items:center;padding:20px 0;flex-wrap:wrap;gap:8px}
+.logo{font-size:1.5rem;font-weight:800;letter-spacing:-.03em;text-decoration:none}
+.logo i{color:var(--teal);font-style:normal;animation:denyut 2.6s ease-in-out infinite;display:inline-block}
+@keyframes denyut{0%,100%{transform:scale(1)}50%{transform:scale(1.45)}}
+nav .taut a{color:var(--mut);text-decoration:none;margin-left:18px;font-size:.95rem;transition:color .2s}
+nav .taut a:hover,nav .taut a.aktif{color:var(--teal)}
+.hero{padding:64px 0 40px}
+.hero .jenis{color:var(--teal);font-weight:700;text-transform:uppercase;letter-spacing:.1em;font-size:.9rem}
+.hero h1{font-size:clamp(3.2rem,13vw,7.5rem);line-height:.98;font-weight:800;letter-spacing:-.045em;margin-top:8px}
+.hero h1 .kata{display:inline-block;opacity:0;transform:translateY(34px);animation:naik .8s cubic-bezier(.2,.8,.2,1) forwards}
+.hero h1 .kata:nth-child(2){animation-delay:.14s;color:var(--teal)}
+.hero h1 .kata:nth-child(3){animation-delay:.28s}
+@keyframes naik{to{opacity:1;transform:none}}
+.hero p{max-width:640px;color:var(--mut);margin-top:20px;font-size:1.1rem;opacity:0;animation:naik .8s .45s cubic-bezier(.2,.8,.2,1) forwards}
+.garis{width:180px;height:4px;background:var(--teal);border-radius:99px;margin-top:28px;transform-origin:left;animation:memanjang 1.1s .55s cubic-bezier(.2,.8,.2,1) both}
+@keyframes memanjang{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.hero .btns{margin-top:26px}
+.btns{display:flex;flex-wrap:wrap;gap:9px}
+.btn{display:inline-block;padding:10px 18px;border-radius:99px;border:2px solid var(--teal);text-decoration:none;font-weight:700;font-size:.93rem;transition:transform .18s,background .18s,color .18s;background:none;color:var(--fg);cursor:pointer;font-family:inherit}
+.btn:hover{transform:translateY(-2px)}
+.btn.isi{background:var(--teal);color:#08191b}
+.btn.isi:hover{background:#4fd6c7}
+.btn.polos{border-color:var(--line);color:var(--mut)}
+.btn.polos:hover{color:var(--fg);border-color:var(--teal2)}
+.rilis-info{color:var(--mut);font-size:.9rem;margin-top:14px}
+.rilis-info b{color:var(--teal);font-weight:700}
+.proyek{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;padding:36px 0 12px}
+.kartu{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:26px;opacity:0;transform:translateY(42px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.8,.2,1),border-color .25s}
+.kartu.tampil{opacity:1;transform:none}
+.kartu:hover{transform:translateY(-6px);border-color:var(--teal2)}
+.kartu .ikon{width:52px;height:52px;border-radius:14px;background:#12211f;display:grid;place-items:center;margin-bottom:16px}
+.kartu .ikon svg{stroke:var(--teal);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.kartu:hover .ikon svg{animation:goyang .6s ease}
+@keyframes goyang{0%,100%{transform:rotate(0)}30%{transform:rotate(-7deg)}65%{transform:rotate(6deg)}}
+.kartu h2{font-size:1.55rem;letter-spacing:-.02em}
+.kartu h2 i{color:var(--teal);font-style:normal}
+.kartu .jenis{color:var(--teal);font-size:.85rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em}
+.kartu p{color:var(--mut);margin:10px 0 16px;font-size:.97rem}
+.fakta{list-style:none;padding:0;margin:0 0 20px;font-size:.92rem}
+.fakta li{padding:6px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:12px}
+.fakta b{color:var(--fg);font-weight:600;text-align:right}
+.fakta span{color:var(--mut)}
+section.blok{padding:44px 0 4px}
+section.blok h2.judul{font-size:clamp(1.9rem,6vw,2.8rem);letter-spacing:-.03em;line-height:1.1}
+section.blok h2.judul i{color:var(--teal);font-style:normal}
+section.blok p{color:var(--mut);max-width:720px;margin-top:12px}
+section.blok p a{color:var(--teal)}
+.jujur{border-left:4px solid var(--teal2);padding:4px 0 4px 18px;color:var(--mut);max-width:760px;margin:34px 0}
+.jujur b{color:var(--fg)}
+.pita{overflow:hidden;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:13px 0;margin:44px 0 0;white-space:nowrap}
+.pita div{display:inline-block;animation:jalan 26s linear infinite;color:var(--mut);font-weight:700;letter-spacing:.06em}
+.pita b{color:var(--teal)}
+@keyframes jalan{to{transform:translateX(-50%)}}
+footer{color:var(--mut);font-size:.9rem;padding:34px 0 110px}
+footer a{color:var(--teal);text-decoration:none}
+:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
+/* demo notch */
+.notch-demo{max-width:640px;margin:26px auto 0;background:#0d1013;border:1px solid var(--line);border-radius:18px;padding:0 18px 34px;overflow:hidden}
+.notch{margin:0 auto;background:#000;color:#fff;border-radius:0 0 26px 26px;padding:10px 22px;display:flex;align-items:center;gap:12px;width:fit-content;max-width:100%;font-weight:600;transition:width .45s cubic-bezier(.2,.8,.2,1)}
+.notch .titik{width:8px;height:8px;border-radius:50%;background:var(--teal);flex:none}
+.notch .lirik{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.eq{display:flex;align-items:end;gap:3px;height:16px;flex:none}
+.eq i{width:3px;background:var(--teal);border-radius:2px;animation:eq .9s ease-in-out infinite}
+.eq i:nth-child(1){height:60%}
+.eq i:nth-child(2){height:100%;animation-delay:.15s}
+.eq i:nth-child(3){height:45%;animation-delay:.3s}
+.eq i:nth-child(4){height:80%;animation-delay:.45s}
+@keyframes eq{0%,100%{transform:scaleY(.55)}50%{transform:scaleY(1)}}
+.notch-demo .ket{color:var(--mut);font-size:.9rem;text-align:center;margin-top:22px}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .hero h1 .kata,.hero p,.kartu{opacity:1;transform:none}
+}
+</style>
+</head>
+<body>
+<svg class="flow" viewBox="0 0 1440 420" preserveAspectRatio="none" aria-hidden="true">
+  <path d="M-40 90 C 260 30, 480 150, 760 95 S 1240 40, 1480 100"/>
+  <path d="M-40 170 C 280 110, 520 225, 800 172 S 1260 118, 1480 178"/>
+  <path d="M-40 250 C 300 195, 560 300, 840 250 S 1280 200, 1480 255"/>
+  <path d="M-40 330 C 320 282, 600 375, 880 328 S 1300 285, 1480 335"/>
+</svg>
+
+<div class="wrap">
+<header>
+  <nav>
+    <a class="logo" href="https://aruss.my.id">Arusin<i>.</i></a>
+    <div class="taut"><a href="#fitur">Fitur</a><a href="#unduh">Unduh</a><a href="https://github.com/epep32/ArusinIsland">GitHub</a><a class="aktif" href="https://aruss.my.id">aruss.my.id</a></div>
+  </nav>
+  <div class="hero">
+    <p class="jenis">notch dynamic island · windows</p>
+    <h1><span class="kata">Arusin</span> <span class="kata">Island</span><span class="kata">.</span></h1>
+    <p>Notch hitam yang nempel di tengah atas layar Windows, terkunci di tempatnya. Lagu jalan, liriknya ikut jalan. Arahkan kursor ke tengah atas, panelnya kebuka: musik, lirik, fokus, minum, to-do, shelf, catatan.</p>
+    <div class="garis" aria-hidden="true"></div>
+    <div class="btns" id="unduh">
+      <a class="btn isi unduh" href="https://github.com/epep32/ArusinIsland/releases">Unduh Island</a>
+      <a class="btn polos" href="https://github.com/epep32/ArusinIsland">Kode sumber</a>
+      <a class="btn polos" href="https://aruss.my.id">Balik ke aruss.my.id</a>
+    </div>
+    <p class="rilis-info" data-repo="epep32/ArusinIsland">rilis terbaru <b class="versi">v0.1.0-12 (build 12)</b>, versi statis, cek tombol unduh buat yang paling baru.</p>
+    <div class="notch-demo" aria-hidden="true">
+      <div class="notch"><span class="titik"></span><span class="lirik">Mencuri ruang dan waktu</span><span class="eq"><i></i><i></i><i></i><i></i></span></div>
+      <p class="ket">notch-nya memanjang ngikutin lirik, hover buat buka panel, ga bisa digeser ke mana-mana.</p>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="proyek" id="fitur" aria-label="Fitur Arusin Island">
+  <article class="kartu">
+    <div class="ikon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24"><path d="M9 18V6l10-2v11"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15" r="2.5"/></svg></div>
+    <p class="jenis">musik + lirik</p>
+    <h2>Lirik sinkron<i>.</i></h2>
+    <p>Lagu yang lagi jalan dibaca dari SMTC Windows, liriknya diambil dari LRCLIB dan tampil sinkron baris demi baris. Notch memanjang ngikutin panjang lirik, font menyusut dikit kalau kepanjangan, ga ada titik-titik. Klik baris lirik buat seek kalau pemutarnya mendukung.</p>
+    <ul class="fakta"><li><span>sumber lagu</span><b>SMTC Windows</b></li><li><span>sumber lirik</span><b>LRCLIB</b></li><li><span>kontrol</span><b>prev / play / next</b></li></ul>
+  </article>
+  <article class="kartu">
+    <div class="ikon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24"><path d="M4 4h16v3a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z"/><path d="M9 17h6"/></svg></div>
+    <p class="jenis">hover expand</p>
+    <h2>Kursor ke atas<i>.</i></h2>
+    <p>Notch terkunci di tengah atas layar, ga bisa digeser. Arahkan kursor ke situ panelnya kebuka, kursor pergi panelnya nutup lagi. Klik juga bisa. Isi panelnya delapan tab widget yang semuanya beneran jalan.</p>
+    <ul class="fakta"><li><span>tab</span><b>musik, lirik, fokus, minum</b></li><li><span>tab</span><b>to-do, shelf, catatan, setting</b></li><li><span>posisi</span><b>tengah atas, terkunci</b></li></ul>
+  </article>
+  <article class="kartu">
+    <div class="ikon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2"/><path d="M9 2h6"/></svg></div>
+    <p class="jenis">fokus + minum</p>
+    <h2>Pomodoro dan air<i>.</i></h2>
+    <p>Timer fokus 25 menit dengan ring progres, durasinya bisa diganti 15 atau 45. Pengingat minum ngitung gelas per hari, target 1,5 sampai 2,5 liter, reset sendiri tiap hari baru.</p>
+    <ul class="fakta"><li><span>pomodoro</span><b>15 / 25 / 45 menit</b></li><li><span>minum</span><b>+250 ml sekali klik</b></li><li><span>simpan</span><b>lokal di perangkat</b></li></ul>
+  </article>
+  <article class="kartu">
+    <div class="ikon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24"><path d="M5 6l2 2 4-4"/><path d="M13 6h6"/><path d="M5 13l2 2 4-4"/><path d="M13 13h6"/><path d="M5 20h14"/></svg></div>
+    <p class="jenis">to-do + shelf</p>
+    <h2>Kerjaan dan file<i>.</i></h2>
+    <p>Checklist to-do yang tersimpan lokal, centang yang beres, sembunyikan yang selesai. Shelf buat naruh file sementara: seret file ke panel, klik buat buka, hapus dari daftar kapan aja.</p>
+    <ul class="fakta"><li><span>to-do</span><b>tambah / centang / hapus</b></li><li><span>shelf</span><b>drag-drop file</b></li><li><span>catatan</span><b>cepat, tersimpan lokal</b></li></ul>
+  </article>
+  <article class="kartu">
+    <div class="ikon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg></div>
+    <p class="jenis">setting sidebar</p>
+    <h2>Atur sendiri<i>.</i></h2>
+    <p>Jendela setting sidebar kategori: General, Display, Appearance, Music and lyrics, To-do, Pomodoro, Water, Shelf, About. Semua toggle beneran berfungsi, termasuk autostart Windows, ukuran panel, opacity, dan warna aksen.</p>
+    <ul class="fakta"><li><span>mode</span><b>mascot / minimal</b></li><li><span>aksen</span><b>teal, biru, ungu, oranye, merah</b></li><li><span>autostart</span><b>ikut nyala bareng Windows</b></li></ul>
+  </article>
+  <article class="kartu">
+    <div class="ikon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24"><rect x="2" y="8" width="17" height="9" rx="2"/><path d="M22 11v3"/><path d="M6 11v3M10 11v3M14 11v3"/></svg></div>
+    <p class="jenis">baterai + tray</p>
+    <h2>Kecil tapi lengkap<i>.</i></h2>
+    <p>Persentase baterai tampil di notch dan panel, ada tanda petir pas lagi cas, bisa dimatikan di setting. Tray icon buat tampil/sembunyi, ganti mode mascot atau minimal, buka setting, dan keluar.</p>
+    <ul class="fakta"><li><span>baterai</span><b>persen + tanda cas</b></li><li><span>platform</span><b>Windows 10/11</b></li><li><span>teknologi</span><b>Tauri v2 + Rust</b></li></ul>
+  </article>
+</section>
+
+<section class="blok" aria-label="Kredit dan ekosistem">
+  <h2 class="judul">bagian dari ekosistem<i>.</i></h2>
+  <p>Arusin Island proyek keenam di <a href="https://aruss.my.id">aruss.my.id</a>, bareng ArusinOS, Arusin Browser, KursorinAI, Arusin Drop, dan Arusin Notes. Terinspirasi konsep luna-land oleh fibzzyy dan Nusa Notch; kode di sini ditulis sendiri dari nol dengan Tauri v2 + Rust, bukan salinan keduanya.</p>
+  <p class="jujur"><b>status jujur:</b> lirik tergantung LRCLIB punya lagu yang lagi jalan atau enggak, dan posisi dari browser kadang ga seakurat pemutar khusus. Indikator volume, kecerahan, wifi, dan headphone belum ada. Cover lagu asli juga belum, diganti gradien aksen.</p>
+</section>
+
+<div class="pita" aria-hidden="true"><div>ARUSIN ISLAND <b>·</b> NOTCH <b>·</b> LIRIK SINKRON <b>·</b> POMODORO <b>·</b> TO-DO <b>·</b> SHELF <b>·</b> WINDOWS <b>·</b> RUST <b>·</b> ARUSIN ISLAND <b>·</b> NOTCH <b>·</b> LIRIK SINKRON <b>·</b> POMODORO <b>·</b> TO-DO <b>·</b> SHELF <b>·</b> WINDOWS <b>·</b> RUST <b>·</b> &nbsp;</div></div>
+</main>
+
+<footer>
+  © 2026 epep32 (Alvino). Terinspirasi luna-land dan Nusa, kode ditulis sendiri.
+  Pusat ekosistem: <a href="https://aruss.my.id">aruss.my.id</a> · kode sumber: <a href="https://github.com/epep32/ArusinIsland">github.com/epep32/ArusinIsland</a>.
+</footer>
+</div>
+
+<script>
+// pintu update: versi diambil live dari rilis terbaru GitHub.
+// kalau fetch gagal / kena rate-limit, teks statis tetap tampil.
+document.querySelectorAll("[data-repo]").forEach(async el=>{
+  const repo=el.dataset.repo;
+  const versi=el.querySelector(".versi");
+  const unduh=document.querySelector(".unduh");
+  try{
+    const ctl=new AbortController();
+    const timer=setTimeout(()=>ctl.abort(),8000);
+    const res=await fetch("https://api.github.com/repos/"+repo+"/releases/latest",{
+      headers:{Accept:"application/vnd.github+json"},signal:ctl.signal});
+    clearTimeout(timer);
+    if(!res.ok) throw new Error("http "+res.status);
+    const rilis=await res.json();
+    if(!rilis.tag_name || typeof rilis.html_url!=="string" ||
+       !rilis.html_url.startsWith("https://github.com/"+repo+"/")) return;
+    versi.textContent=rilis.tag_name;
+    unduh.href=rilis.html_url;
+    const tgl=rilis.published_at
+      ? new Date(rilis.published_at).toLocaleDateString("id-ID",
+          {day:"numeric",month:"long",year:"numeric"})
+      : "";
+    el.innerHTML="rilis terbaru <b>"+rilis.tag_name+"</b>"+
+      (tgl?", "+tgl:"")+", diambil live dari GitHub.";
+  }catch(e){ /* biarin fallback statis */ }
+});
+const kartu=document.querySelectorAll(".kartu");
+if("IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches){
+  const io=new IntersectionObserver(es=>{
+    es.forEach((e,i)=>{ if(e.isIntersecting){ setTimeout(()=>e.target.classList.add("tampil"), i*140); io.unobserve(e.target);} });
+  },{threshold:.18});
+  kartu.forEach(k=>io.observe(k));
+}else{
+  kartu.forEach(k=>k.classList.add("tampil"));
+}
+</script>
+</body>
+</html>
