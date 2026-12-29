@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const invoke = window.__TAURI__?.core?.invoke;
-let KECIL = [190, 44]; const BESAR = [430, 430];
+let KECIL = [200, 44]; const BESAR = [440, 470];
 let buka = false, anim = null;
 
 // Animasi ukuran jendela dari Rust supaya tengah-atas tetap jadi jangkar,
@@ -10,7 +10,7 @@ function ubahUkuran([w, h]) {
   cancelAnimationFrame(anim);
   const dari = [innerWidth, innerHeight], mulai = performance.now();
   const langkah = t => {
-    const p = Math.min(1, (t - mulai) / 320), e = 1 - Math.pow(1 - p, 3);
+    const p = Math.min(1, (t - mulai) / 420), c = 1.35, e = 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2);
     invoke('atur_ukuran', {
       lebar: Math.round(dari[0] + (w - dari[0]) * e),
       tinggi: Math.round(dari[1] + (h - dari[1]) * e),
@@ -112,8 +112,9 @@ function tampilMusik() {
   $('musik').hidden = !ada;
   $('laguKecil').hidden = !ada;
   $('jamKecil').hidden = ada;
-  const lebar = ada ? 300 : 190;
+  const lebar = ada ? 340 : 200;
   if (KECIL[0] !== lebar) { KECIL = [lebar, 44]; if (!buka) ubahUkuran(KECIL); }
+  document.body.classList.toggle('main', !!(ada && media.main));
   if (!ada) return;
   $('judulLagu').textContent = media.judul;
   $('artisLagu').textContent = media.artis;
@@ -131,6 +132,7 @@ function tampilMusik() {
   $('lirikAktif').textContent = aktif || media.judul;
   $('lirikBerikut').textContent = berikut;
   $('laguKecil').textContent = aktif || media.judul;
+  $('progresIsi').style.width = (media.durasi ? Math.min(100, posisiKini() / media.durasi * 100) : 0) + '%';
 }
 
 async function pollMedia() {
