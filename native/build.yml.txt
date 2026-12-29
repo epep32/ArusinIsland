@@ -1,0 +1,36 @@
+name: build-native
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "native/**"
+      - ".github/workflows/native.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  native-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Arusin Island Native
+        run: cargo build --release --manifest-path native/Cargo.toml
+      - name: Siapkan exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item native/target/release/Arusin-Island-Native.exe dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arusin-island-native
+          path: dist/Arusin-Island-Native.exe
+      - name: Rilis prerelease native
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "native-v0.1.0-${{ github.run_number }}"
+          gh release create $tag dist/Arusin-Island-Native.exe --prerelease --title "Arusin Island Native (build ${{ github.run_number }})" --notes "Versi native Rust + Win32 murni tanpa WebView. Target RAM idle di bawah 10 MB. Versi Tauri tetap ada sebagai cadangan."
