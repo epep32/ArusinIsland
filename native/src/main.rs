@@ -31,7 +31,7 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER_TICK: usize = 1;
 const TIMER_LAMBAT: usize = 2;
 /// Build native ini; pengingat update membandingkan dengan rilis.
-const BUILD_NATIVE: u32 = 12;
+const BUILD_NATIVE: u32 = 13;
 
 const LEBAR_PANEL: i32 = 440;
 const TINGGI_NOTCH: i32 = 36;
@@ -673,76 +673,267 @@ fn fmt_waktu(detik: f64) -> String {
 }
 
 // ---------- ikon tab digambar sendiri ----------
-// 0 musik, 1 lirik, 2 fokus, 3 minum, 4 todo, 5 shelf, 6 catatan, 7 notif, 8 setting
-fn ikon(hdc: HDC, tab: usize, cx: i32, cy: i32, warna: COLORREF) {
-    match tab {
+// 0 musik, 1 lirik, 2 fokus, 3 minum, 4 todo, 5 shelf,
+// 6 catatan, 7 notif, 8 setting, 9 prev, 10 play, 11 pause,
+// 12 next, 13 sembunyi, 14 kecilkan.
+// Ikon dirender per piksel pakai signed-distance di resolusi
+// fisik DPI sebenarnya (supersample 8x8), ditempel 1:1 tanpa
+// downscale HALFTONE. Garis GDI 2px lama kelihatan burik di
+// ukuran kecil; jalur ini sama dengan logo pill yang tajam.
+thread_local! {
+    // Skala gambar efektif (DPI x animasi) buat render ikon.
+    static SKALA_GAMBAR: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((1.0, 1.0)) };
+    // (jenis, lebar fisik, tinggi fisik, warna, latar, bitmap)
+    static CACHE_IKON: std::cell::RefCell<Vec<(usize, i32, i32, COLORREF, COLORREF, HBITMAP)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn sd_seg(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let (pax, pay) = (px - ax, py - ay);
+    let (bax, bay) = (bx - ax, by - ay);
+    let h = ((pax * bax + pay * bay) / (bax * bax + bay * bay)).clamp(0.0, 1.0);
+    let (dx, dy) = (pax - bax * h, pay - bay * h);
+    (dx * dx + dy * dy).sqrt()
+}
+
+fn sd_lingkaran(px: f32, py: f32, cx: f32, cy: f32, r: f32) -> f32 {
+    ((px - cx) * (px - cx) + (py - cy) * (py - cy)).sqrt() - r
+}
+
+// Segitiga isi: jarak bertanda (negatif di dalam).
+fn sd_segitiga(px: f32, py: f32, a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
+    fn silang(ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+        ax * by - ay * bx
+    }
+    let d = sd_seg(px, py, a.0, a.1, b.0, b.1)
+        .min(sd_seg(px, py, b.0, b.1, c.0, c.1))
+        .min(sd_seg(px, py, c.0, c.1, a.0, a.1));
+    let s1 = silang(b.0 - a.0, b.1 - a.1, px - a.0, py - a.1);
+    let s2 = silang(c.0 - b.0, c.1 - b.1, px - b.0, py - b.1);
+    let s3 = silang(a.0 - c.0, a.1 - c.1, px - c.0, py - c.1);
+    if (s1 >= 0.0 && s2 >= 0.0 && s3 >= 0.0) || (s1 <= 0.0 && s2 <= 0.0 && s3 <= 0.0) {
+        -d
+    } else {
+        d
+    }
+}
+
+// Jarak bertanda ikon di kotak desain 20x20 (x,y di -10..10).
+// Negatif = kena tinta. Garis tebal 2,2px (setengah 1,1).
+fn jarak_ikon(jenis: usize, x: f32, y: f32) -> f32 {
+    let g = 1.1f32; // setengah tebal garis
+    match jenis {
         0 => {
-            // nada musik
-            garis(hdc, cx + 4, cy - 7, cx + 4, cy + 5, warna, 2);
-            garis(hdc, cx + 4, cy - 7, cx - 3, cy - 5, warna, 2);
-            garis(hdc, cx - 3, cy - 5, cx - 3, cy + 6, warna, 2);
-            lingkaran(hdc, cx - 5, cy + 6, 3, Some(warna), None, 1);
-            lingkaran(hdc, cx + 2, cy + 5, 3, Some(warna), None, 1);
+            // nada: dua tangkai + balok miring + kepala elips isi
+            let kepala = |cx: f32, cy: f32| {
+                let (dx, dy) = ((x - cx) / 3.4, (y - cy) / 2.5);
+                ((dx * dx + dy * dy).sqrt() - 1.0) * 2.5
+            };
+            (sd_seg(x, y, 5.0, -8.0, 5.0, 4.5)
+                .min(sd_seg(x, y, -4.0, -6.0, -4.0, 5.5))
+                .min(sd_seg(x, y, -4.0, -6.0, 5.0, -8.0))
+                - g)
+                .min(kepala(-6.2, 6.0))
+                .min(kepala(2.8, 5.0))
         }
         1 => {
             // garis teks lirik
-            for (i, lebar) in [14, 10, 14, 8].iter().enumerate() {
-                let y = cy - 6 + i as i32 * 4;
-                garis(hdc, cx - 7, y, cx - 7 + lebar, y, warna, 2);
+            let mut d = f32::MAX;
+            for (i, kanan) in [7.0f32, 2.0, 7.0, 0.0].iter().enumerate() {
+                d = d.min(sd_seg(x, y, -7.0, -6.0 + i as f32 * 4.0, *kanan, -6.0 + i as f32 * 4.0));
             }
+            d - g
         }
         2 => {
-            // target fokus
-            lingkaran(hdc, cx, cy, 8, None, Some(warna), 2);
-            lingkaran(hdc, cx, cy, 4, None, Some(warna), 2);
-            lingkaran(hdc, cx, cy, 1, Some(warna), None, 1);
+            // target fokus: dua cincin + titik tengah isi
+            (sd_lingkaran(x, y, 0.0, 0.0, 8.0).abs() - g)
+                .min(sd_lingkaran(x, y, 0.0, 0.0, 4.2).abs() - g)
+                .min(sd_lingkaran(x, y, 0.0, 0.0, 1.7))
         }
         3 => {
-            // gelas minum
-            garis(hdc, cx - 6, cy - 8, cx - 4, cy + 8, warna, 2);
-            garis(hdc, cx + 6, cy - 8, cx + 4, cy + 8, warna, 2);
-            garis(hdc, cx - 4, cy + 8, cx + 4, cy + 8, warna, 2);
-            garis(hdc, cx - 5, cy - 2, cx + 5, cy - 2, warna, 2);
+            // gelas minum: badan trapesium + garis air
+            sd_seg(x, y, -6.5, -8.0, 6.5, -8.0)
+                .min(sd_seg(x, y, -6.5, -8.0, -4.5, 8.0))
+                .min(sd_seg(x, y, 6.5, -8.0, 4.5, 8.0))
+                .min(sd_seg(x, y, -4.5, 8.0, 4.5, 8.0))
+                .min(sd_seg(x, y, -5.6, -1.0, 5.6, -1.0))
+                - g
         }
         4 => {
             // kotak centang
-            kotak_bulat(hdc, rect(cx - 7, cy - 7, 14, 14), 4, None, Some(warna));
-            garis(hdc, cx - 4, cy, cx - 1, cy + 4, warna, 2);
-            garis(hdc, cx - 1, cy + 4, cx + 5, cy - 4, warna, 2);
+            (sd_kotak_bulat(x, y, 0.0, 0.0, 7.5, 7.5, 2.5).abs() - g)
+                .min(sd_seg(x, y, -4.0, 0.5, -1.2, 3.8) - g)
+                .min(sd_seg(x, y, -1.2, 3.8, 4.8, -3.8) - g)
         }
         5 => {
             // folder shelf
-            garis(hdc, cx - 8, cy + 6, cx - 8, cy - 5, warna, 2);
-            garis(hdc, cx - 8, cy - 5, cx - 2, cy - 5, warna, 2);
-            garis(hdc, cx - 2, cy - 5, cx, cy - 2, warna, 2);
-            garis(hdc, cx, cy - 2, cx + 8, cy - 2, warna, 2);
-            garis(hdc, cx + 8, cy - 2, cx + 8, cy + 6, warna, 2);
-            garis(hdc, cx + 8, cy + 6, cx - 8, cy + 6, warna, 2);
+            sd_seg(x, y, -8.5, 6.5, -8.5, -5.5)
+                .min(sd_seg(x, y, -8.5, -5.5, -2.5, -5.5))
+                .min(sd_seg(x, y, -2.5, -5.5, -0.5, -2.5))
+                .min(sd_seg(x, y, -0.5, -2.5, 8.5, -2.5))
+                .min(sd_seg(x, y, 8.5, -2.5, 8.5, 6.5))
+                .min(sd_seg(x, y, 8.5, 6.5, -8.5, 6.5))
+                - g
         }
         6 => {
             // dokumen catatan
-            kotak_bulat(hdc, rect(cx - 6, cy - 8, 12, 16), 3, None, Some(warna));
-            garis(hdc, cx - 3, cy - 3, cx + 3, cy - 3, warna, 2);
-            garis(hdc, cx - 3, cy + 1, cx + 3, cy + 1, warna, 2);
-            garis(hdc, cx - 3, cy + 5, cx + 1, cy + 5, warna, 2);
+            let mut d = sd_kotak_bulat(x, y, 0.0, 0.0, 6.5, 8.5, 2.0).abs() - g;
+            for (i, kanan) in [3.5f32, 3.5, 1.0].iter().enumerate() {
+                d = d.min(sd_seg(x, y, -3.5, -3.5 + i as f32 * 3.5, *kanan, -3.5 + i as f32 * 3.5) - g);
+            }
+            d
         }
         7 => {
-            // lonceng notif
-            garis(hdc, cx - 6, cy + 5, cx + 6, cy + 5, warna, 2);
-            garis(hdc, cx - 6, cy + 5, cx - 4, cy - 4, warna, 2);
-            garis(hdc, cx + 6, cy + 5, cx + 4, cy - 4, warna, 2);
-            garis(hdc, cx - 4, cy - 4, cx + 4, cy - 4, warna, 2);
-            lingkaran(hdc, cx, cy + 8, 2, Some(warna), None, 1);
+            // lonceng: kubah setengah lingkaran + sisi + alas + bandul
+            let kubah = if y <= -1.0 {
+                sd_lingkaran(x, y, 0.0, -1.0, 6.0).abs() - g
+            } else {
+                f32::MAX
+            };
+            kubah
+                .min(sd_seg(x, y, -6.0, -1.0, -7.0, 5.5) - g)
+                .min(sd_seg(x, y, 6.0, -1.0, 7.0, 5.5) - g)
+                .min(sd_seg(x, y, -7.5, 5.5, 7.5, 5.5) - g)
+                .min(sd_lingkaran(x, y, 0.0, 8.6, 1.6))
         }
-        _ => {
-            // slider setting
-            for (i, pos) in [-3, 4, -1].iter().enumerate() {
-                let y = cy - 6 + i as i32 * 6;
-                garis(hdc, cx - 8, y, cx + 8, y, warna, 2);
-                lingkaran(hdc, cx + pos, y, 3, Some(HITAM), Some(warna), 2);
+        8 => {
+            // slider setting: garis + knob cincin tebal
+            let mut d = f32::MAX;
+            for (i, pos) in [-3.5f32, 3.5, -1.0].iter().enumerate() {
+                let yy = -6.0 + i as f32 * 6.0;
+                d = d.min(sd_seg(x, y, -8.0, yy, 8.0, yy) - g);
+                d = d.min(sd_lingkaran(x, y, *pos, yy, 2.9).abs() - 1.2);
             }
+            d
+        }
+        9 => {
+            // prev: palang + segitiga isi
+            (sd_seg(x, y, -7.5, -7.0, -7.5, 7.0) - 1.3)
+                .min(sd_segitiga(x, y, (8.0, -7.5), (8.0, 7.5), (-4.0, 0.0)))
+        }
+        10 => sd_segitiga(x, y, (-5.5, -8.0), (-5.5, 8.0), (8.5, 0.0)),
+        11 => {
+            // pause: dua palang isi membulat
+            sd_kotak_bulat(x, y, -4.0, 0.0, 2.0, 8.0, 1.2)
+                .min(sd_kotak_bulat(x, y, 4.0, 0.0, 2.0, 8.0, 1.2))
+        }
+        12 => {
+            // next: segitiga isi + palang
+            (sd_seg(x, y, 7.5, -7.0, 7.5, 7.0) - 1.3)
+                .min(sd_segitiga(x, y, (-8.0, -7.5), (-8.0, 7.5), (4.0, 0.0)))
+        }
+        13 => sd_seg(x, y, -7.0, 0.0, 7.0, 0.0) - 1.2,
+        _ => {
+            // kecilkan: chevron atas
+            sd_seg(x, y, -7.0, 3.5, 0.0, -3.5)
+                .min(sd_seg(x, y, 0.0, -3.5, 7.0, 3.5))
+                - 1.2
         }
     }
+}
+
+fn bitmap_ikon(hdc: HDC, jenis: usize, ukuran: i32, warna: COLORREF, latar: COLORREF) -> HBITMAP {
+    let (sx, sy) = SKALA_GAMBAR.with(|s| s.get());
+    let pw = ((ukuran as f32 * sx.max(0.5)).round() as i32).max(1);
+    let ph = ((ukuran as f32 * sy.max(0.5)).round() as i32).max(1);
+    CACHE_IKON.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((_, _, _, _, _, bmp)) = cache
+            .iter()
+            .find(|(j, w, h, wr, l, _)| *j == jenis && *w == pw && *h == ph && *wr == warna && *l == latar)
+        {
+            return *bmp;
+        }
+        // Animasi mengubah skala terus; cache jangan tumbuh tanpa batas.
+        if cache.len() > 256 {
+            unsafe {
+                for (_, _, _, _, _, bmp) in cache.drain(..) {
+                    let _ = DeleteObject(bmp);
+                }
+            }
+        }
+        let bmp = unsafe {
+            let mut info = BITMAPINFO::default();
+            info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+            info.bmiHeader.biWidth = pw;
+            info.bmiHeader.biHeight = -ph; // top-down
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            info.bmiHeader.biCompression = BI_RGB.0;
+            let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+            let bmp = CreateDIBSection(hdc, &info, DIB_RGB_COLORS, &mut bits, None, 0)
+                .unwrap_or_default();
+            if !bits.is_null() {
+                let piksel = std::slice::from_raw_parts_mut(bits as *mut u8, (pw * ph * 4) as usize);
+                let pisah = |c: COLORREF| {
+                    (
+                        (c.0 & 0xff) as u32,
+                        ((c.0 >> 8) & 0xff) as u32,
+                        ((c.0 >> 16) & 0xff) as u32,
+                    )
+                };
+                let (fr, fg, fb) = pisah(warna);
+                let (br, bg, bb) = pisah(latar);
+                let ss = 8i32;
+                for j in 0..ph {
+                    for i in 0..pw {
+                        let mut a = 0u32;
+                        for dj in 0..ss {
+                            for di in 0..ss {
+                                // titik sampel ke kotak desain -10..10
+                                let x = ((i * ss + di) as f32 / (pw * ss) as f32 - 0.5) * 20.0;
+                                let y = ((j * ss + dj) as f32 / (ph * ss) as f32 - 0.5) * 20.0;
+                                if jarak_ikon(jenis, x, y) <= 0.0 {
+                                    a += 1;
+                                }
+                            }
+                        }
+                        let total = (ss * ss) as u32;
+                        let idx = ((j * pw + i) * 4) as usize;
+                        piksel[idx] = ((fb * a + bb * (total - a)) / total) as u8;
+                        piksel[idx + 1] = ((fg * a + bg * (total - a)) / total) as u8;
+                        piksel[idx + 2] = ((fr * a + br * (total - a)) / total) as u8;
+                        piksel[idx + 3] = 255;
+                    }
+                }
+            }
+            bmp
+        };
+        cache.push((jenis, pw, ph, warna, latar, bmp));
+        bmp
+    })
+}
+
+// Ikon ukuran logis `ukuran` (kotak desain 20) di tengah cx,cy.
+fn ikon_ukuran(hdc: HDC, jenis: usize, cx: i32, cy: i32, ukuran: i32, warna: COLORREF, latar: COLORREF) {
+    let (sx, sy) = SKALA_GAMBAR.with(|s| s.get());
+    let pw = ((ukuran as f32 * sx.max(0.5)).round() as i32).max(1);
+    let ph = ((ukuran as f32 * sy.max(0.5)).round() as i32).max(1);
+    let bmp = bitmap_ikon(hdc, jenis, ukuran, warna, latar);
+    unsafe {
+        let mem = CreateCompatibleDC(hdc);
+        let lama = SelectObject(mem, bmp);
+        SetStretchBltMode(hdc, COLORONCOLOR);
+        let _ = StretchBlt(
+            hdc,
+            cx - ukuran / 2,
+            cy - ukuran / 2,
+            ukuran,
+            ukuran,
+            mem,
+            0,
+            0,
+            pw,
+            ph,
+            SRCCOPY,
+        );
+        SelectObject(mem, lama);
+        let _ = DeleteDC(mem);
+    }
+}
+
+fn ikon(hdc: HDC, tab: usize, cx: i32, cy: i32, warna: COLORREF) {
+    ikon_ukuran(hdc, tab, cx, cy, 20, warna, HITAM);
 }
 
 
@@ -1047,22 +1238,6 @@ fn tombol(hdc: HDC, r: RECT, label: &str, utama: bool) {
     }
 }
 
-// Segitiga isi buat ikon play/prev/next.
-fn poligon(hdc: HDC, titik: &[(i32, i32)], warna: COLORREF) {
-    unsafe {
-        let brush = CreateSolidBrush(warna);
-        let pen = CreatePen(PS_SOLID, 1, warna);
-        let brush_lama = SelectObject(hdc, brush);
-        let pen_lama = SelectObject(hdc, pen);
-        let pts: Vec<POINT> = titik.iter().map(|(x, y)| POINT { x: *x, y: *y }).collect();
-        let _ = Polygon(hdc, &pts);
-        SelectObject(hdc, brush_lama);
-        SelectObject(hdc, pen_lama);
-        let _ = DeleteObject(brush);
-        let _ = DeleteObject(pen);
-    }
-}
-
 // Kotak garis putus-putus buat area shelf.
 fn kotak_putus(hdc: HDC, r: RECT, radius: i32, warna: COLORREF) {
     unsafe {
@@ -1229,11 +1404,10 @@ fn gambar_panel(app: &mut App, hdc: HDC) {
     }
     // tombol kecil kanan atas: sembunyi + kecilkan, polos tanpa lingkaran
     let r_sembunyi = rect(LEBAR_PANEL - 48, 8, 20, 20);
-    garis(hdc, r_sembunyi.left + 4, 18, r_sembunyi.left + 16, 18, ABU, 2);
+    ikon_ukuran(hdc, 13, r_sembunyi.left + 10, 18, 16, ABU, HITAM);
     app.hits.push((r_sembunyi, Aksi::Sembunyi));
     let r_kecil = rect(LEBAR_PANEL - 26, 8, 20, 20);
-    garis(hdc, r_kecil.left + 4, 20, r_kecil.left + 10, 14, ABU, 2);
-    garis(hdc, r_kecil.left + 10, 14, r_kecil.left + 16, 20, ABU, 2);
+    ikon_ukuran(hdc, 14, r_kecil.left + 10, 18, 16, ABU, HITAM);
     app.hits.push((r_kecil, Aksi::Kecilkan));
 
     match app.tab {
@@ -1314,7 +1488,7 @@ fn tab_musik(app: &mut App, hdc: HDC) {
     let m = media_klon(app);
     if !m.ada || m.judul.is_empty() {
         // Kosong gaya luna: ikon nada, judul, sumber, ajakan.
-        ikon(hdc, 0, LEBAR_PANEL / 2, 62, ABU);
+        ikon_ukuran(hdc, 0, LEBAR_PANEL / 2, 60, 30, ABU, HITAM);
         teks(hdc, t(app, "Tidak Ada Lagu", "No Song Playing"), rect(20, 82, 400, 20), 15, true, PUTIH, DT_CENTER | DT_SINGLELINE);
         teks_bobot(hdc, "Spotify · YouTube · Browser", rect(20, 104, 400, 16), 12, 500, ABU, DT_CENTER | DT_SINGLELINE);
         teks_bobot(hdc, t(app, "Putar lagu untuk lirik live", "Play a song for live lyrics"), rect(20, 124, 400, 15), 11, 500, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
@@ -1378,24 +1552,18 @@ fn tab_musik(app: &mut App, hdc: HDC) {
     let cy = 160;
     for (i, aksi) in [Aksi::Prev, Aksi::ToggleMusik, Aksi::Next].iter().enumerate() {
         let cx = 180 + i as i32 * 40;
-        match i {
-            0 => {
-                garis(hdc, cx - 7, cy - 7, cx - 7, cy + 7, PUTIH, 2);
-                poligon(hdc, &[(cx + 8, cy - 7), (cx + 8, cy + 7), (cx - 4, cy)], PUTIH);
-            }
+        let jenis = match i {
+            0 => 9,
             1 => {
                 if m.main {
-                    kotak_bulat(hdc, rect(cx - 6, cy - 8, 4, 16), 1, Some(PUTIH), None);
-                    kotak_bulat(hdc, rect(cx + 2, cy - 8, 4, 16), 1, Some(PUTIH), None);
+                    11
                 } else {
-                    poligon(hdc, &[(cx - 5, cy - 8), (cx - 5, cy + 8), (cx + 8, cy)], PUTIH);
+                    10
                 }
             }
-            _ => {
-                garis(hdc, cx + 7, cy - 7, cx + 7, cy + 7, PUTIH, 2);
-                poligon(hdc, &[(cx - 8, cy - 7), (cx - 8, cy + 7), (cx + 4, cy)], PUTIH);
-            }
-        }
+            _ => 12,
+        };
+        ikon_ukuran(hdc, jenis, cx, cy, 20, PUTIH, HITAM);
         app.hits.push((rect(cx - 18, cy - 16, 36, 32), *aksi));
     }
 }
@@ -1639,7 +1807,7 @@ fn tab_notif(app: &mut App, hdc: HDC) {
     }
     teks(hdc, "Notifications", rect(20, 42, 160, 16), 12, true, PUTIH, DT_LEFT | DT_SINGLELINE);
     if app.notif.is_empty() && y_mulai == 72 {
-        ikon(hdc, 7, LEBAR_PANEL / 2, 116, ABU_REDUP);
+        ikon_ukuran(hdc, 7, LEBAR_PANEL / 2, 116, 30, ABU_REDUP, HITAM);
         teks(hdc, "All caught up", rect(20, 134, 400, 18), 13, true, PUTIH, DT_CENTER | DT_SINGLELINE);
         teks(hdc, "notif fokus, minum, dan update muncul di sini", rect(20, 154, 400, 14), 10, false, ABU_REDUP, DT_CENTER | DT_SINGLELINE);
         return;
@@ -2260,7 +2428,7 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
         if i == app.set_kat {
             kotak_bulat(hdc, rect(14, y, 182, 36), 10, Some(SET_CARD), None);
         }
-        ikon(hdc, ikon_kat[i], 36, y + 18, if i == app.set_kat { SET_INK } else { SET_MUTED });
+        ikon_ukuran(hdc, ikon_kat[i], 36, y + 18, 20, if i == app.set_kat { SET_INK } else { SET_MUTED }, SET_SIDEBAR);
         teks(
             hdc,
             nama,
@@ -2664,6 +2832,7 @@ unsafe extern "system" fn wnd_proc(
                 let bmp_lama = SelectObject(mem, bmp);
                 let sx = fw as f32 / LEBAR_SETTING as f32;
                 let sy = fh as f32 / TINGGI_SETTING as f32;
+                SKALA_GAMBAR.with(|s| s.set((sx, sy)));
                 SetGraphicsMode(mem, GM_ADVANCED);
                 let xf = XFORM { eM11: sx, eM12: 0.0, eM21: 0.0, eM22: sy, eDx: 0.0, eDy: 0.0 };
                 let _ = SetWorldTransform(mem, &xf);
@@ -2717,6 +2886,7 @@ unsafe extern "system" fn wnd_proc(
             } else {
                 (app.skala, app.skala)
             };
+            SKALA_GAMBAR.with(|s| s.set((sx, sy)));
             if (sx - 1.0).abs() > 0.01 || (sy - 1.0).abs() > 0.01 {
                 SetGraphicsMode(mem, GM_ADVANCED);
                 let xf = XFORM {
