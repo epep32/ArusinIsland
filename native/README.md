@@ -76,3 +76,13 @@ Font utama Poppins Regular/Medium/SemiBold dari Google Fonts, lisensi
 SIL Open Font License 1.1 (teks lengkap `fonts/OFL.txt`), di-embed ke
 exe dan dimuat dari memori saat runtime. Kalau gagal dimuat, fallback
 Segoe UI Variable Text/Display, Segoe UI, lalu Inter kalau terpasang.
+
+## Logo
+
+Logo AIS: kotak membulat gelap, kapsul pill outline teal, satu
+gelombang arus putih tebal. Tiga bentuk saja biar tajam di 16px
+sampai 256px. Geometri yang sama di `scripts/make_icon.py`
+(ikon Tauri), `gambar_logo` di `src/main.rs` (pill, sidebar
+setting, tray, ikon jendela, digambar supersample 4x biar
+anti-alias), dan `build.rs` (ikon file exe lewat resource
+Windows, ICO multi-ukuran 16..256 digenerate saat build).

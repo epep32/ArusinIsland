@@ -31,7 +31,7 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER_TICK: usize = 1;
 const TIMER_LAMBAT: usize = 2;
 /// Build native ini; pengingat update membandingkan dengan rilis.
-const BUILD_NATIVE: u32 = 8;
+const BUILD_NATIVE: u32 = 10;
 
 const LEBAR_PANEL: i32 = 440;
 const TINGGI_NOTCH: i32 = 36;
@@ -746,62 +746,181 @@ fn ikon(hdc: HDC, tab: usize, cx: i32, cy: i32, warna: COLORREF) {
 }
 
 
-// Logo Arusin Island, satu keluarga dengan Arusin lain: kotak
-// membulat gelap #161a1e, panel #20242a, gelombang arus teal
-// #35c4b5 + teal gelap #0f766e (palet situs aruss.my.id dan
-// ikon Browser/Note/Drop). Bukan logo luna-land.
-fn gambar_logo(hdc: HDC, x: i32, y: i32, ukuran: i32) {
-    let r = (ukuran as f32 * 0.24) as i32;
-    kotak_bulat(hdc, rect(x, y, ukuran, ukuran), r, Some(rgb(22, 26, 30)), Some(rgb(15, 118, 110)));
-    // pill panel di tengah, ciri Island-nya
-    let pw = ukuran * 72 / 100;
-    let ph = (ukuran * 34 / 100).max(6);
-    let px = x + (ukuran - pw) / 2;
-    let py = y + (ukuran - ph) / 2;
-    kotak_bulat(hdc, rect(px, py, pw, ph), ph / 2, Some(rgb(32, 36, 42)), None);
-    // dua gelombang arus di dalam pill
-    for (i, warna) in [TEAL, rgb(15, 118, 110)].iter().enumerate() {
-        let dasar = py + ph / 2 + (i as i32 * 2 - 1) * (ph / 5).max(1);
-        let amp = (ph as f32 * 0.22).max(1.0);
-        let tebal = if ukuran >= 28 { 2 } else { 1 };
-        let langkah = 16;
-        let mut prev: Option<(i32, i32)> = None;
-        for k in 0..=langkah {
-            let fx = k as f32 / langkah as f32;
-            let gx = px + 3 + ((pw - 6) as f32 * fx) as i32;
-            let gy = dasar + (amp * (fx * std::f32::consts::TAU + i as f32 * 0.9).sin()) as i32;
-            if let Some((ox, oy)) = prev {
-                garis(hdc, ox, oy, gx, gy, *warna, tebal);
-            }
-            prev = Some((gx, gy));
-        }
+// Logo Arusin Island (AIS), satu keluarga Arusin, disederhanakan
+// biar tajam di ukuran kecil: kotak membulat gelap #161a1e,
+// kapsul pill outline teal #35c4b5 tebal, satu gelombang arus
+// putih tebal di tengah. Tiga bentuk saja, tanpa panel/titik/
+// detail kecil yang hilang di 16px. Geometri sama dengan
+// scripts/make_icon.py dan native/build.rs (ikon exe).
+// GDI tidak anti-alias, jadi logo digambar 4x di bitmap
+// terpisah lalu diperkecil HALFTONE, hasilnya di-cache per
+// ukuran+latar biar animasi tidak alokasi bitmap tiap frame.
+fn gambar_logo_skala(hdc: HDC, s: i32) {
+    let f = |v: f32| (s as f32 * v).round() as i32;
+    // kotak membulat gelap, tanpa garis tepi
+    kotak_bulat(hdc, rect(0, 0, s, s), f(0.24), Some(rgb(22, 26, 30)), None);
+    unsafe {
+        // kapsul pill outline teal tebal
+        let pen = CreatePen(PS_SOLID, f(0.076).max(1), TEAL);
+        let pen_lama = SelectObject(hdc, pen);
+        let brush_lama = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+        let _ = RoundRect(
+            hdc,
+            f(0.13),
+            f(0.30),
+            f(0.87),
+            f(0.70),
+            f(0.40),
+            f(0.40),
+        );
+        SelectObject(hdc, pen_lama);
+        SelectObject(hdc, brush_lama);
+        let _ = DeleteObject(pen);
     }
-    // titik teal keluarga Arusin (Arusin.) di kanan atas pill
-    lingkaran(hdc, px + pw - 3, py + 2, (ukuran / 14).max(1), Some(TEAL), None, 1);
+    // satu gelombang arus putih tebal, ujung dipotong rata
+    let tebal = f(0.084).max(1);
+    let langkah = 32;
+    let mut prev: Option<(i32, i32)> = None;
+    for k in 0..=langkah {
+        let fx = k as f32 / langkah as f32;
+        let gx = f(0.29 + 0.42 * fx);
+        let gy = f(0.50 + 0.07 * (fx * std::f32::consts::TAU).sin());
+        if let Some((ox, oy)) = prev {
+            garis(hdc, ox, oy, gx, gy, PUTIH, tebal);
+        }
+        prev = Some((gx, gy));
+    }
 }
 
-// Ikon tray/jendela dari logo yang sama, digambar ke bitmap 32x32.
-fn ikon_logo() -> HICON {
+thread_local! {
+    static CACHE_LOGO: std::cell::RefCell<Vec<(i32, COLORREF, HBITMAP)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn gambar_logo(hdc: HDC, x: i32, y: i32, ukuran: i32, latar: COLORREF) {
+    unsafe {
+        let bmp = CACHE_LOGO.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if let Some((_, _, bmp)) = cache
+                .iter()
+                .find(|(u, l, _)| *u == ukuran && *l == latar)
+            {
+                return *bmp;
+            }
+            // Render 4x lalu perkecil HALFTONE = anti-alias GDI.
+            let besar = ukuran * 4;
+            let mem = CreateCompatibleDC(hdc);
+            let bmp_besar = CreateCompatibleBitmap(hdc, besar, besar);
+            let lama_besar = SelectObject(mem, bmp_besar);
+            isi_rect(mem, rect(0, 0, besar, besar), latar);
+            gambar_logo_skala(mem, besar);
+            let bmp = CreateCompatibleBitmap(hdc, ukuran, ukuran);
+            let mem2 = CreateCompatibleDC(hdc);
+            let lama2 = SelectObject(mem2, bmp);
+            SetStretchBltMode(mem2, HALFTONE);
+            let _ = SetBrushOrgEx(mem2, 0, 0, None);
+            let _ = StretchBlt(mem2, 0, 0, ukuran, ukuran, mem, 0, 0, besar, besar, SRCCOPY);
+            SelectObject(mem2, lama2);
+            let _ = DeleteDC(mem2);
+            SelectObject(mem, lama_besar);
+            let _ = DeleteObject(bmp_besar);
+            let _ = DeleteDC(mem);
+            cache.push((ukuran, latar, bmp));
+            bmp
+        });
+        let mem = CreateCompatibleDC(hdc);
+        let lama = SelectObject(mem, bmp);
+        let _ = BitBlt(hdc, x, y, ukuran, ukuran, mem, 0, 0, SRCCOPY);
+        SelectObject(mem, lama);
+        let _ = DeleteDC(mem);
+    }
+}
+
+// Warna piksel logo ternormalisasi buat ikon tray/jendela
+// ber-alpha, geometri sama dengan gambar_logo_skala.
+fn piksel_logo(x: f32, y: f32) -> Option<(u8, u8, u8)> {
+    fn sd_kotak(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32, r: f32) -> f32 {
+        let qx = (px - cx).abs() - (hx - r);
+        let qy = (py - cy).abs() - (hy - r);
+        let (ax, ay) = (qx.max(0.0), qy.max(0.0));
+        (ax * ax + ay * ay).sqrt() + qx.max(qy).min(0.0) - r
+    }
+    let mut warna = None;
+    if sd_kotak(x, y, 0.5, 0.5, 0.5, 0.5, 0.24) <= 0.0 {
+        warna = Some((22, 26, 30));
+    }
+    if sd_kotak(x, y, 0.5, 0.5, 0.37, 0.20, 0.20).abs() <= 0.038 {
+        warna = Some((53, 196, 181));
+    }
+    if (0.29..=0.71).contains(&x) {
+        let fx = (x - 0.29) / 0.42;
+        let gy = 0.50 + 0.07 * (fx * std::f32::consts::TAU).sin();
+        let slope = 0.07 * std::f32::consts::TAU / 0.42
+            * (fx * std::f32::consts::TAU).cos();
+        if (y - gy).abs() / (1.0 + slope * slope).sqrt() <= 0.042 {
+            warna = Some((245, 245, 247));
+        }
+    }
+    warna
+}
+
+// Ikon tray/jendela dari logo yang sama, supersample 4x dengan
+// alpha beneran biar sudut membulatnya bersih di latar apa pun.
+fn ikon_logo(ukuran: i32) -> HICON {
     unsafe {
         let hdc = GetDC(None);
-        let mem = CreateCompatibleDC(hdc);
-        let warna_bmp = CreateCompatibleBitmap(hdc, 32, 32);
-        let lama = SelectObject(mem, warna_bmp);
-        isi_rect(mem, rect(0, 0, 32, 32), rgb(22, 26, 30));
-        gambar_logo(mem, 0, 0, 32);
-        SelectObject(mem, lama);
-        let mask = CreateBitmap(32, 32, 1, 1, None);
-        let info = ICONINFO {
+        let mut info = BITMAPINFO::default();
+        info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = ukuran;
+        info.bmiHeader.biHeight = -ukuran; // top-down
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB.0;
+        let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+        let warna_bmp = CreateDIBSection(hdc, &info, DIB_RGB_COLORS, &mut bits, None, 0)
+            .unwrap_or_default();
+        if !bits.is_null() {
+            let piksel = std::slice::from_raw_parts_mut(
+                bits as *mut u8,
+                (ukuran * ukuran * 4) as usize,
+            );
+            let ss = 4;
+            for j in 0..ukuran {
+                for i in 0..ukuran {
+                    let (mut r, mut g, mut b, mut a) = (0u32, 0u32, 0u32, 0u32);
+                    for dj in 0..ss {
+                        for di in 0..ss {
+                            let x = (i * ss + di) as f32 / (ukuran * ss) as f32;
+                            let y = (j * ss + dj) as f32 / (ukuran * ss) as f32;
+                            if let Some((pr, pg, pb)) = piksel_logo(x, y) {
+                                r += pr as u32;
+                                g += pg as u32;
+                                b += pb as u32;
+                                a += 1;
+                            }
+                        }
+                    }
+                    let idx = ((j * ukuran + i) * 4) as usize;
+                    if a > 0 {
+                        piksel[idx] = (b / a) as u8;
+                        piksel[idx + 1] = (g / a) as u8;
+                        piksel[idx + 2] = (r / a) as u8;
+                        piksel[idx + 3] = (a * 255 / (ss * ss) as u32) as u8;
+                    }
+                }
+            }
+        }
+        let mask = CreateBitmap(ukuran, ukuran, 1, 1, None);
+        let info_ikon = ICONINFO {
             fIcon: true.into(),
             xHotspot: 0,
             yHotspot: 0,
             hbmMask: mask,
             hbmColor: warna_bmp,
         };
-        let ikon = CreateIconIndirect(&info).unwrap_or_default();
+        let ikon = CreateIconIndirect(&info_ikon).unwrap_or_default();
         let _ = DeleteObject(warna_bmp);
         let _ = DeleteObject(mask);
-        let _ = DeleteDC(mem);
         ReleaseDC(None, hdc);
         ikon
     }
@@ -924,7 +1043,7 @@ fn gambar_notch(app: &mut App, hdc: HDC, w: i32, h: i32) {
     let teks_tampil_w = seg.teks.min((w - 40 - (total - seg.teks)).max(40));
     total = total - seg.teks + teks_tampil_w;
     let mut x = (w - total) / 2;
-    gambar_logo(hdc, x, cy - 10, 20);
+    gambar_logo(hdc, x, cy - 10, 20, HITAM);
     x += 20;
     if app.data.settings.mascot {
         x += 10;
@@ -2054,7 +2173,7 @@ fn gambar_setting(app: &mut App, hdc: HDC) {
     isi_rect(hdc, rect(0, 0, LEBAR_SETTING, TINGGI_SETTING), SET_BG);
     isi_rect(hdc, rect(0, 0, 210, TINGGI_SETTING), SET_SIDEBAR);
     // logo + nama di sidebar
-    gambar_logo(hdc, 22, 24, 30);
+    gambar_logo(hdc, 22, 24, 30, SET_SIDEBAR);
     teks(hdc, "Arusin Island", rect(62, 24, 140, 20), 16, true, SET_INK, DT_LEFT | DT_SINGLELINE);
     teks(hdc, &format!("v0.1.0 · native {}", BUILD_NATIVE), rect(62, 44, 140, 15), 11, false, SET_MUTED, DT_LEFT | DT_SINGLELINE);
 
@@ -2364,7 +2483,7 @@ fn tangani_klik_setting(app: &mut App, x: i32, y: i32) {
 
 fn tray_tambah(hwnd: HWND) {
     unsafe {
-        let ikon = ikon_logo();
+        let ikon = ikon_logo(32);
         let mut nid = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: hwnd,
@@ -2809,8 +2928,8 @@ fn main() {
             lpfnWndProc: Some(wnd_proc),
             hInstance: windows::Win32::Foundation::HINSTANCE(instance.0),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            hIcon: ikon_logo(),
-            hIconSm: ikon_logo(),
+            hIcon: ikon_logo(32),
+            hIconSm: ikon_logo(16),
             lpszClassName: PCWSTR(kelas.as_ptr()),
             ..Default::default()
         };
@@ -2822,8 +2941,8 @@ fn main() {
             lpfnWndProc: Some(wnd_proc),
             hInstance: windows::Win32::Foundation::HINSTANCE(instance.0),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            hIcon: ikon_logo(),
-            hIconSm: ikon_logo(),
+            hIcon: ikon_logo(32),
+            hIconSm: ikon_logo(16),
             lpszClassName: PCWSTR(kelas_setting.as_ptr()),
             ..Default::default()
         };
