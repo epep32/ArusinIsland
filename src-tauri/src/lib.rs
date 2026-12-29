@@ -48,6 +48,7 @@ struct MediaInfo {
     bisa_next: bool,
     bisa_prev: bool,
     bisa_seek: bool,
+    cover: Option<String>,
 }
 
 #[cfg(windows)]
@@ -64,6 +65,50 @@ fn sesi_media(
         .get()
         .ok()?;
     manager.GetCurrentSession().ok()
+}
+
+
+// Cover album asli dari thumbnail SMTC, dibaca jadi data URL base64.
+// Di-cache per lagu supaya poll tiap detik tidak membaca stream berulang.
+#[cfg(windows)]
+fn baca_cover(
+    props: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties,
+    kunci: &str,
+) -> Option<String> {
+    use std::sync::Mutex;
+    use windows::Security::Cryptography::CryptographicBuffer;
+    use windows::Storage::Streams::{Buffer, InputStreamOptions};
+    static CACHE: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
+    if let Ok(cache) = CACHE.lock() {
+        if let Some((k, v)) = &*cache {
+            if k == kunci {
+                return v.clone();
+            }
+        }
+    }
+    let hasil = (|| {
+        let stream = props.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;
+        let ukuran = stream.Size().ok()?;
+        if ukuran == 0 || ukuran > 3_000_000 {
+            return None;
+        }
+        let tipe = stream
+            .ContentType()
+            .map(|t| t.to_string_lossy())
+            .unwrap_or_else(|_| "image/jpeg".into());
+        let buffer = Buffer::Create(ukuran as u32).ok()?;
+        let terisi = stream
+            .ReadAsync(&buffer, ukuran as u32, InputStreamOptions::None)
+            .ok()?
+            .get()
+            .ok()?;
+        let b64 = CryptographicBuffer::EncodeToBase64String(&terisi).ok()?;
+        Some(format!("data:{tipe};base64,{}", b64.to_string_lossy()))
+    })();
+    if let Ok(mut cache) = CACHE.lock() {
+        *cache = Some((kunci.to_string(), hasil.clone()));
+    }
+    hasil
 }
 
 #[cfg(windows)]
@@ -97,13 +142,18 @@ fn baca_media() -> Option<MediaInfo> {
             posisi = posisi.min(durasi);
         }
     }
+    let judul = props.Title().map(|v| v.to_string_lossy()).unwrap_or_default();
+    let artis = props.Artist().map(|v| v.to_string_lossy()).unwrap_or_default();
+    let album = props
+        .AlbumTitle()
+        .map(|v| v.to_string_lossy())
+        .unwrap_or_default();
+    let cover = baca_cover(&props, &format!("{judul}|{artis}|{album}"));
     Some(MediaInfo {
-        judul: props.Title().map(|v| v.to_string_lossy()).unwrap_or_default(),
-        artis: props.Artist().map(|v| v.to_string_lossy()).unwrap_or_default(),
-        album: props
-            .AlbumTitle()
-            .map(|v| v.to_string_lossy())
-            .unwrap_or_default(),
+        judul,
+        artis,
+        album,
+        cover,
         durasi,
         posisi,
         main,

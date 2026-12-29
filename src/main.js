@@ -86,17 +86,27 @@ function jam() {
 }
 jam(); setInterval(jam, 1000);
 
+function gambarBaterai(b) {
+  const r = 9, keliling = 2 * Math.PI * r;
+  const warna = !b.cas && b.persen <= 20 ? '#ff453a' : 'var(--aksen)';
+  const petir = b.cas
+    ? '<path d="M12.8 6.5 9.6 12h2l-1 5.5 3.8-5.9h-2.1z" fill="#f5f5f7"/>'
+    : '';
+  return `<svg class="ringBaterai" viewBox="0 0 24 24" aria-label="Baterai ${b.persen}%${b.cas ? ', dicas' : ''}">`
+    + `<circle cx="12" cy="12" r="${r}" fill="none" stroke="#2c2c2e" stroke-width="2.4"/>`
+    + `<circle cx="12" cy="12" r="${r}" fill="none" stroke="${warna}" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="${keliling}" stroke-dashoffset="${keliling * (1 - b.persen / 100)}" transform="rotate(-90 12 12)"/>`
+    + petir + `</svg><span>${b.persen}%</span>`;
+}
 async function pollBaterai() {
   try {
     const b = await invoke?.('baterai');
-    const teks = b ? `${b.cas ? '⚡' : ''}${b.persen}%` : '';
     if (b && !b.cas && b.persen <= 20 && !pollBaterai.sudahIngat) {
       pollBaterai.sudahIngat = true;
       tambahNotif('Baterai rendah', `${b.persen}%, colok cas`);
     }
     if (!b || b.cas || b.persen > 25) pollBaterai.sudahIngat = false;
     for (const id of ['bateraiKecil', 'bateraiPanel']) {
-      $(id).textContent = teks;
+      if (b) $(id).innerHTML = gambarBaterai(b);
       $(id).hidden = !b || !setting.tampilBaterai;
     }
   } catch { /* bukan Windows / ga ada baterai */ }
@@ -175,7 +185,7 @@ async function pollVolume() {
     if (!v) return;
     const kunci = v.bisu ? -1 : v.persen;
     if (volumeTerakhir !== null && kunci !== volumeTerakhir) {
-      $('hud').textContent = v.bisu ? '🔇 bisu' : `🔊 ${v.persen}%`;
+      $('hud').textContent = v.bisu ? 'bisu' : `volume ${v.persen}%`;
       $('hud').hidden = false;
       clearTimeout(timerHud);
       timerHud = setTimeout(() => { $('hud').hidden = true; }, 1600);
@@ -425,7 +435,7 @@ function ukurNotch(teks) {
   let overhead = 104; // padding 40 + titik/mascot + eq ~20 + gap 30 + margin aman
   if (setting.mode === 'mascot') overhead += 14;
   if (!$('pomoKecil').hidden) overhead += 58;
-  if (!$('bateraiKecil').hidden) overhead += 48;
+  if (!$('bateraiKecil').hidden) overhead += 62;
   if (teksLebar + overhead <= LEBAR_MAKS) {
     return [Math.round(Math.max(LEBAR_MIN, teksLebar + overhead)), FONT_DASAR];
   }
@@ -453,6 +463,13 @@ function tampilMusik() {
   if (!ada) { sesuaikanLebar(''); return; }
   $('judulLagu').textContent = media.judul;
   $('artisLagu').textContent = media.artis;
+  if (tampilMusik.coverTerakhir !== (media.cover || '')) {
+    tampilMusik.coverTerakhir = media.cover || '';
+    $('coverImg').hidden = !media.cover;
+    $('coverNada').hidden = !!media.cover;
+    if (media.cover) $('coverImg').src = media.cover;
+    else $('coverImg').removeAttribute('src');
+  }
   $('musikToggle').textContent = media.main ? '⏸' : '▶';
   $('musikToggle').disabled = !media.bisa_toggle;
   $('musikNext').disabled = !media.bisa_next;

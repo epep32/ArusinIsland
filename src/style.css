@@ -1,12 +1,12 @@
 *{box-sizing:border-box;margin:0}
 :root{--aksen:#2dd4bf;--bg:rgba(0,0,0,1)}
 html,body{background:transparent;overflow:hidden;font:14px/1.45 Inter,system-ui,"Segoe UI",sans-serif;color:#fff;user-select:none;-webkit-font-smoothing:antialiased}
-#island{background:var(--bg);border-radius:0 0 26px 26px;width:100vw;height:100vh;overflow:hidden;transition:border-radius .45s cubic-bezier(.32,1.4,.4,1),background .25s;box-shadow:0 14px 36px rgba(0,0,0,.5)}
+#island{background:var(--bg);border-radius:0 0 26px 26px;width:100vw;height:100vh;overflow:hidden;transition:border-radius .45s cubic-bezier(.32,1.4,.4,1),background .25s;box-shadow:0 10px 28px rgba(0,0,0,.45)}
 body.buka #island{border-radius:0 0 32px 32px}
 body.seretan #island{outline:2px dashed var(--aksen);outline-offset:-6px}
 #kecil{display:flex;align-items:center;justify-content:center;gap:10px;height:100%;padding:0 20px;cursor:pointer;font-weight:600;letter-spacing:.01em}
 body.buka #kecil{display:none}
-.titik{width:8px;height:8px;border-radius:50%;background:var(--aksen);flex:none;box-shadow:0 0 10px var(--aksen)}
+.titik{width:8px;height:8px;border-radius:50%;background:var(--aksen);flex:none}
 body.mascot .titik{display:none}
 #mascot{display:flex;gap:5px;flex:none;align-items:center}
 #mascot[hidden]{display:none}
@@ -15,7 +15,8 @@ body.mascot .titik{display:none}
 body.main .mata{animation:kedip 4.2s infinite,lonjak .7s ease-in-out infinite alternate}
 @keyframes lonjak{from{translate:0 1px}to{translate:0 -2px}}
 #pomoKecil{color:var(--aksen);font-variant-numeric:tabular-nums}
-#bateraiKecil,#bateraiPanel{color:#aeaeb2;font-size:11px;font-variant-numeric:tabular-nums;flex:none}
+#bateraiKecil,#bateraiPanel{display:inline-flex;align-items:center;gap:4px;color:#a1a1a6;font-size:11px;font-weight:500;font-variant-numeric:tabular-nums;flex:none}
+.ringBaterai{width:20px;height:20px;flex:none}
 #bateraiKecil[hidden],#bateraiPanel[hidden]{display:none}
 #laguKecil{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-weight:600;transition:font-size .35s ease}
 #eq{display:none;align-items:flex-end;gap:2.5px;height:14px;flex:none}
@@ -26,12 +27,12 @@ body.main #eq i:nth-child(2){animation-delay:.18s}
 body.main #eq i:nth-child(3){animation-delay:.36s}
 body.main #eq i:nth-child(4){animation-delay:.09s}
 @keyframes eq{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
-#panel{display:none;padding:8px 14px 10px;height:100%;opacity:0;transform:translateY(-8px);transition:opacity .3s ease .05s,transform .4s cubic-bezier(.32,1.3,.4,1)}
+#panel{display:none;padding:12px 16px;height:100%;opacity:0;transform:translateY(-8px);transition:opacity .3s ease .05s,transform .4s cubic-bezier(.32,1.3,.4,1)}
 body.buka #panel{display:flex;flex-direction:column;opacity:1;transform:none}
 #kepala{display:flex;justify-content:space-between;align-items:center;gap:8px;flex:none}
 .waktu{display:flex;align-items:baseline;gap:8px;min-width:0}
-#jamBesar{font-size:16px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
-#tanggal{color:#8e8e93;font-size:11px;text-transform:capitalize;white-space:nowrap}
+#jamBesar{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+#tanggal{color:#a1a1a6;font-size:11px;text-transform:capitalize;white-space:nowrap}
 .aksi{display:flex;flex:none;margin-left:auto}
 .aksi button{background:#1c1c1e;color:#fff;border:0;border-radius:50%;width:26px;height:26px;cursor:pointer;margin-left:5px;font-size:12px;transition:background .2s}
 .aksi button:hover{background:#2c2c2e}
@@ -43,11 +44,11 @@ body.buka #panel{display:flex;flex-direction:column;opacity:1;transform:none}
 .tab.aktif{display:block;animation:masuk .3s ease}
 @keyframes masuk{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 #tab-musik{text-align:center}
-#musikKosong,#lirikKosong,#todoKosong,#shelfKosong,#notifKosong{color:#636366;padding:20px 0;font-size:13px;text-align:center}
-#judulLagu{font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#artisLagu{color:#8e8e93;font-size:12px;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#lirikAktif{font-size:15px;font-weight:700;line-height:1.3;letter-spacing:-.01em;min-height:38px;display:flex;align-items:center;justify-content:center;margin-top:5px;padding:0 4px}
-#lirikBerikut{color:#636366;font-size:12px;min-height:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#musikKosong,#lirikKosong,#todoKosong,#shelfKosong,#notifKosong{color:#6e6e73;padding:20px 0;font-size:13px;text-align:center}
+#judulLagu{font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#artisLagu{color:#a1a1a6;font-size:12px;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lirikAktif{font-size:15px;font-weight:600;line-height:1.35;min-height:38px;display:flex;align-items:center;justify-content:center;margin-top:5px;padding:0 4px}
+#lirikBerikut{color:#6e6e73;font-size:12px;min-height:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #progres{height:4px;border-radius:99px;background:#2c2c2e;margin:7px 4px 2px;overflow:hidden}
 #progres i{display:block;height:100%;width:0;border-radius:99px;background:var(--aksen);transition:width .3s linear}
 #kontrolMusik{margin-top:3px;display:flex;justify-content:center;align-items:center;gap:10px}
@@ -57,41 +58,41 @@ body.buka #panel{display:flex;flex-direction:column;opacity:1;transform:none}
 #kontrolMusik #musikToggle{background:#fff;color:#000;width:40px;height:40px;font-size:16px}
 #kontrolMusik button:disabled{opacity:.3;cursor:default}
 #daftarLirik{padding:4px 6px 12px}
-#daftarLirik p{color:#636366;font-size:13px;font-weight:600;text-align:center;padding:4px 8px;border-radius:10px;cursor:pointer;transition:color .2s,background .2s}
+#daftarLirik p{color:#6e6e73;font-size:13px;font-weight:600;text-align:center;padding:4px 8px;border-radius:10px;cursor:pointer;transition:color .2s,background .2s}
 #daftarLirik p:hover{color:#d1d1d6;background:#1c1c1e}
 #daftarLirik p.aktif{color:#fff;font-size:16px;background:rgba(255,255,255,.06)}
 #daftarLirik p.kosong{cursor:default}
 #tab-fokus,#tab-minum{text-align:center;padding-top:4px}
 #tab-fokus small,#tab-minum small,#tab-catatan small{color:#8e8e93;display:block;font-size:12px}
-#pomo{font-size:46px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;display:block;margin:2px 0 10px}
-#minumTotal{font-size:30px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;display:block;margin:2px 0 8px}
+#pomo{font-size:46px;font-weight:600;font-variant-numeric:tabular-nums;display:block;margin:2px 0 10px}
+#minumTotal{font-size:30px;font-weight:600;font-variant-numeric:tabular-nums;display:block;margin:2px 0 8px}
 #minumBar{height:8px;border-radius:99px;background:#2c2c2e;margin:0 24px;overflow:hidden}
 #minumIsi{display:block;height:100%;width:0;border-radius:99px;background:var(--aksen);transition:width .4s ease}
 #minumInfo{color:#8e8e93;font-size:12px;margin-top:6px}
 .barisTombol{display:flex;justify-content:center;align-items:center;gap:8px;margin-top:12px}
 .barisTombol.kecil{margin-top:10px;color:#8e8e93;font-size:12px}
-#tab-fokus button,#tab-minum button{background:var(--aksen);color:#04211d;border:0;border-radius:99px;padding:7px 18px;cursor:pointer;font-weight:650;font:inherit;transition:filter .2s}
+#tab-fokus button,#tab-minum button{background:#f5f5f7;color:#000;border:0;border-radius:99px;padding:7px 18px;cursor:pointer;font-weight:650;font:inherit;transition:filter .2s}
 #tab-fokus button:hover,#tab-minum button:hover{filter:brightness(1.1)}
 #tab-fokus button.ghost,#tab-minum button.ghost{background:#2c2c2e;color:#fff}
 #tab-minum .barisTombol.kecil button{padding:2px 12px}
 #todoForm{display:flex;gap:6px}
 #todoInput{flex:1;background:#1c1c1e;border:0;border-radius:99px;padding:8px 14px;outline:0;color:#fff;font:inherit;user-select:text;min-width:0}
 #todoInput::placeholder{color:#48484a}
-#todoForm button{background:var(--aksen);color:#04211d;border:0;border-radius:50%;width:36px;height:36px;cursor:pointer;font-size:17px;font-weight:700;flex:none}
+#todoForm button{background:#f5f5f7;color:#000;border:0;border-radius:50%;width:36px;height:36px;cursor:pointer;font-size:17px;font-weight:700;flex:none}
 #todoDaftar,#shelfDaftar{list-style:none;padding:0;margin-top:8px}
-#todoDaftar li,#shelfDaftar li{display:flex;align-items:center;gap:9px;background:#1c1c1e;border-radius:14px;padding:8px 12px;margin-bottom:6px;font-size:13px}
+#todoDaftar li,#shelfDaftar li{display:flex;align-items:center;gap:9px;background:#1c1c1e;border-radius:12px;padding:8px 12px;margin-bottom:6px;font-size:13px}
 #todoDaftar li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #todoDaftar li.beres span{color:#636366;text-decoration:line-through}
 #todoDaftar input[type=checkbox]{width:16px;height:16px;accent-color:var(--aksen);flex:none;cursor:pointer}
 .hapus{background:none;border:0;color:#636366;cursor:pointer;font-size:14px;flex:none;padding:2px 4px}
 .hapus:hover{color:#ff453a}
-#shelfDrop{border:1.5px dashed #3a3a3c;border-radius:16px;color:#8e8e93;font-size:12px;text-align:center;padding:14px 8px;transition:border-color .2s,color .2s}
+#shelfDrop{border:1.5px dashed #3a3a3c;border-radius:12px;color:#8e8e93;font-size:12px;text-align:center;padding:14px 8px;transition:border-color .2s,color .2s}
 body.seretan #shelfDrop{border-color:var(--aksen);color:#fff}
 #shelfDaftar li{cursor:pointer}
 #shelfDaftar li:hover{background:#2c2c2e}
 #shelfDaftar .nama{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 #shelfDaftar .jalur{color:#636366;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:45%}
-textarea{width:100%;height:104px;margin-top:6px;background:#1c1c1e;border:0;border-radius:20px;padding:14px 16px;outline:0;resize:none;color:#fff;font:inherit;user-select:text}
+textarea{width:100%;height:104px;margin-top:6px;background:#1c1c1e;border:0;border-radius:14px;padding:12px 16px;outline:0;resize:none;color:#fff;font:inherit;user-select:text}
 textarea::placeholder{color:#48484a}
 .setBaris{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 2px;border-bottom:1px solid #1c1c1e;font-size:13px;font-weight:600}
 .setBaris:last-child{border-bottom:0}
@@ -105,8 +106,11 @@ textarea::placeholder{color:#48484a}
 .saklar::after{content:"";position:absolute;top:3px;left:3px;width:21px;height:21px;border-radius:50%;background:#fff;transition:left .25s}
 .saklar.nyala{background:var(--aksen)}
 .saklar.nyala::after{left:22px}
-#laguKepala{display:flex;align-items:center;gap:10px;text-align:left;padding:0 4px}
-#coverLagu{width:36px;height:36px;border-radius:12px;flex:none;display:flex;align-items:center;justify-content:center;font-size:20px;color:#04211d;background:linear-gradient(135deg,var(--aksen),#0f766e)}
+#laguKepala{display:flex;align-items:center;gap:12px;text-align:left;padding:0 4px}
+#coverLagu{width:40px;height:40px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;color:#a1a1a6;background:#26262a;overflow:hidden}
+#coverImg{width:100%;height:100%;object-fit:cover;display:block}
+#coverImg[hidden],#coverNada[hidden]{display:none}
+#coverNada{width:18px;height:18px}
 #laguInfo{min-width:0;flex:1}
 body.tanpaEq #eq{display:none!important}
 #pomoRing{position:relative;width:112px;height:112px;margin:0 auto 6px}
@@ -127,23 +131,23 @@ body.tanpaEq #eq{display:none!important}
 .kat.aktif{display:block;animation:masuk .25s ease}
 .tombolKecil{background:#2c2c2e;color:#fff;border:0;border-radius:99px;padding:6px 14px;cursor:pointer;font:inherit;font-size:12px;font-weight:600}
 .tombolKecil:hover{background:#3a3a3c}
-.aboutJudul{font-size:16px;font-weight:700;margin-bottom:6px}
+.aboutJudul{font-size:16px;font-weight:600;margin-bottom:6px}
 .aboutTeks{color:#8e8e93;font-size:12px;line-height:1.55;margin-bottom:8px}
 
 #privasi{display:flex;gap:4px;flex:none}
 #privasi[hidden]{display:none}
 #privasi i{width:7px;height:7px;border-radius:50%}
-#dotKamera{background:#30d158;box-shadow:0 0 7px #30d158}
-#dotMik{background:#ff9f0a;box-shadow:0 0 7px #ff9f0a}
+#dotKamera{background:#30d158}
+#dotMik{background:#ff9f0a}
 #hud{color:var(--aksen);font-size:12px;flex:none;animation:masuk .25s ease}
 #hud[hidden]{display:none}
 .ganti{animation:ganti .35s cubic-bezier(.32,1.2,.4,1)}
 @keyframes ganti{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
-#updateBanner{display:flex;justify-content:space-between;align-items:center;background:#1c1c1e;border:1px solid var(--aksen);border-radius:14px;padding:8px 12px;font-size:12.5px;font-weight:600;margin-bottom:8px}
+#updateBanner{display:flex;justify-content:space-between;align-items:center;background:#1c1c1e;border:1px solid #2c2c2e;border-radius:12px;padding:8px 12px;font-size:12.5px;font-weight:600;margin-bottom:8px}
 #updateBanner[hidden]{display:none}
 #updateBanner a{color:var(--aksen);text-decoration:none}
 #notifDaftar{list-style:none;padding:0}
-#notifDaftar li{display:flex;align-items:baseline;gap:8px;background:#1c1c1e;border-radius:14px;padding:7px 12px;margin-bottom:6px;font-size:12.5px;animation:masuk .3s ease}
+#notifDaftar li{display:flex;align-items:baseline;gap:8px;background:#1c1c1e;border-radius:12px;padding:8px 12px;margin-bottom:6px;font-size:12.5px;animation:masuk .3s ease}
 #notifDaftar b{flex:none}
 #notifDaftar span{flex:1;min-width:0;color:#aeaeb2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #notifDaftar small{color:#636366;flex:none}
