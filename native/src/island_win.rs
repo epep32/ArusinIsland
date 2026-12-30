@@ -1024,6 +1024,12 @@ mod imp {
         }
 
         fn refresh_clock_label(&mut self) -> bool {
+            let today = local_time().date_iso();
+            if !self.vm.config.water_date.is_empty() && self.vm.config.water_date != today {
+                self.vm.config.water_date = today;
+                self.vm.config.water_glasses = 0;
+                self.save_config();
+            }
             let next = format_idle_clock_label(
                 local_time(),
                 self.vm.config.clock_show_date,
@@ -3330,6 +3336,28 @@ mod imp {
                 }
                 Action::ToggleAutoBreak => {
                     self.vm.config.auto_break = !self.vm.config.auto_break;
+                    self.save_config();
+                }
+                Action::AddWater => {
+                    // Khas Arusin: tracker minum, reset tiap hari baru.
+                    let today = local_time().date_iso();
+                    if self.vm.config.water_date != today {
+                        self.vm.config.water_date = today;
+                        self.vm.config.water_glasses = 0;
+                    }
+                    self.vm.config.water_glasses = (self.vm.config.water_glasses + 1).clamp(0, 20);
+                    self.save_config();
+                    if self.vm.config.water_glasses == 8 {
+                        self.show_notice(if en {
+                            "Water target reached: 8 glasses today."
+                        } else {
+                            "Target minum tercapai: 8 gelas hari ini."
+                        });
+                    }
+                }
+                Action::ResetWater => {
+                    self.vm.config.water_date = local_time().date_iso();
+                    self.vm.config.water_glasses = 0;
                     self.save_config();
                 }
                 Action::CheckUpdate => {

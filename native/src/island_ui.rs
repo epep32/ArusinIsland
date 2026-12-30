@@ -130,6 +130,8 @@ pub enum Action {
     ToggleFullscreenHide,
     ToggleSilent,
     ToggleAutoBreak,
+    AddWater,
+    ResetWater,
     CheckUpdate,
     InstallUpdate,
     OpenReleasePage,
@@ -488,7 +490,7 @@ impl IslandViewModel {
                 }
             }
             Tab::Notifications => (492.0, 326.0, 36.0),
-            Tab::Focus => (408.0, 198.0, 42.0),
+            Tab::Focus => (408.0, 286.0, 42.0),
             Tab::Capture => (442.0, 198.0, 42.0),
             Tab::Controls => (496.0, 260.0, 38.0),
             Tab::Transfer => (498.0, 266.0, 36.0),
@@ -2823,7 +2825,7 @@ impl IslandRenderer {
         };
 
         let dial_cx = x + 64.0;
-        let dial_cy = y + h * 0.5 + 2.0;
+        let dial_cy = y + 72.0;
         let outer_r = 58.0;
         for i in 0..60 {
             let angle = ((i as f32) * 6.0 - 90.0).to_radians();
@@ -2943,6 +2945,36 @@ impl IslandRenderer {
             Align::Left,
         );
         self.draw_apple_switch(pm, s, rx + rw - 36.0, row_cy - 10.0, vm.config.auto_break, Action::ToggleAutoBreak, hits);
+
+        // Khas Arusin: tracker minum harian + pintasan ekosistem,
+        // tidak ada di luna-land. State water_glasses/water_date
+        // tersimpan di config, reset otomatis tiap hari baru.
+        let ay = y + 150.0;
+        self.fill_rect(pm, s, x + 2.0, ay, w - 4.0, 1.0, C_HAIRLINE);
+        let glasses = vm.config.water_glasses.clamp(0, 20);
+        let water_lbl = if en {
+            format!("Water today · {glasses}/8 glasses · {} ml", glasses * 250)
+        } else {
+            format!("Minum hari ini · {glasses}/8 gelas · {} ml", glasses * 250)
+        };
+        self.draw_text_tracked(pm, s, &water_lbl, x + 2.0, ay + 20.0, w - 150.0, 12.2, FontWeight::Medium, 0.0, C_WHITE, Align::Left);
+        self.draw_pill_btn(pm, s, vm, x + w - 142.0, ay + 7.0, 92.0, 26.0, "+250 ml", true, false, Action::AddWater, hits);
+        self.draw_ghost_icon_btn(pm, s, x + w - 42.0, ay + 6.0, 28.0, "reset", 12.0, false, Some(C_WHITE), Action::ResetWater, hits);
+        // 8 titik target gelas, teal Arusin untuk yang sudah diminum.
+        for i in 0..8 {
+            let cx = x + 10.0 + i as f32 * 22.0;
+            let col = if i < glasses { C_BLUE } else { (255, 255, 255, 40) };
+            self.fill_circle(pm, s, cx, ay + 44.0, 6.0, col);
+        }
+        if glasses >= 8 {
+            self.draw_text_tracked(pm, s, if en { "Target reached" } else { "Target tercapai" }, x + 190.0, ay + 44.0, 120.0, 11.4, FontWeight::Medium, 0.0, C_BLUE, Align::Left);
+        }
+
+        let ey = ay + 62.0;
+        self.draw_text_tracked(pm, s, if en { "Arusin ecosystem" } else { "Ekosistem Arusin" }, x + 2.0, ey + 12.0, 150.0, 12.2, FontWeight::Medium, 0.0, C_WHITE, Align::Left);
+        self.draw_pill_btn(pm, s, vm, x + 150.0, ey, 96.0, 24.0, "aruss.my.id", false, false, Action::OpenSupport, hits);
+        self.draw_pill_btn(pm, s, vm, x + 252.0, ey, 62.0, 24.0, "GitHub", false, false, Action::OpenGithub, hits);
+        self.draw_pill_btn(pm, s, vm, x + w - 58.0, ey, 58.0, 24.0, "MCP", false, false, Action::CopyMcpConfig, hits);
     }
 
     #[allow(clippy::too_many_arguments)]

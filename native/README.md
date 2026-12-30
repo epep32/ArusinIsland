@@ -18,6 +18,23 @@ dengan vsync, layer digambar sekali lalu di-cache.
 
 Versi Tauri di folder induk tetap dipertahankan sebagai cadangan.
 
+## Pembeda dari luna-land
+
+- Tab Fokus ditambah tracker minum harian khas Arusin: tombol
+  +250 ml, 8 titik target gelas teal, reset otomatis tiap hari
+  baru, tersimpan di config. Luna-land tidak punya ini.
+- Pintasan ekosistem Arusin di tab Fokus: aruss.my.id, GitHub
+  Arusin Island, dan salin config MCP.
+- MCP Streamable HTTP `http://127.0.0.1:47822/mcp` dengan URL
+  lengkap + tombol Salin URL/Config di setting (luna cuma stdio).
+- Ring baterai buletan tengah + petir saat dicas, tanggal tampil
+  default di pill, popup pembaruan formal ("Pembaruan Tersedia",
+  tombol Nanti Saja/Unduh) dari repo Arusin Island sendiri.
+- Aksen teal Arusin `#35c4b5` + logo AIS di pill, sidebar, tray,
+  dan ikon exe. Link donasi/sociabuzz developer luna dihapus,
+  diganti website Arusin; kredit fork MIT tetap di `LICENSE`,
+  `NOTICE.md`, dan about setting.
+
 ## Build
 
 ```text
