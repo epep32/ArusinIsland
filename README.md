@@ -1,9 +1,12 @@
 # Arusin Island
 
-Pill Dynamic Island untuk Windows, bagian dari ekosistem Arus.
-Terinspirasi konsep [luna-land](https://github.com/fibzzyy/luna-land)
-oleh fibzzyy dan Nusa Notch; kode di sini ditulis sendiri dari nol
-dengan Tauri v2 + Rust, bukan salinan keduanya.
+Pill Dynamic Island untuk Windows, bagian dari ekosistem Arusin.
+Versi Tauri v2 + Rust di folder ini terinspirasi konsep
+[luna-land](https://github.com/fibzzyy/luna-land) dan Nusa Notch.
+Versi native di `native/` adalah fork luna-land oleh Fibyo
+Aezravarell (lisensi MIT, lihat `native/LICENSE` dan
+`native/NOTICE.md`) yang diganti nama, warna aksen teal Arusin, dan
+logo AIS; kode native-nya bukan kode original Arusin.
 
 ## Fitur
 

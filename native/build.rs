@@ -237,6 +237,26 @@ fn cari_rc_exe() -> PathBuf {
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=GITHUB_RUN_NUMBER");
+    let build_no = std::env::var("GITHUB_RUN_NUMBER").unwrap_or_else(|_| "dev".into());
+    println!("cargo:rustc-env=ARUSIN_BUILD={build_no}");
+    // Aset biner (font/logo) disimpan base64 teks di repo karena
+    // snapshot-push hanya UTF-8; decode ke OUT_DIR di sini.
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let aset_out = out_dir.join("assets");
+    std::fs::create_dir_all(&aset_out).expect("mkdir assets");
+    if let Ok(entri) = std::fs::read_dir(manifest_dir.join("src/assets")) {
+        for e in entri.flatten() {
+            let path = e.path();
+            if path.extension().is_some_and(|x| x == "b64") {
+                println!("cargo:rerun-if-changed={}", path.display());
+                let nama = path.file_stem().unwrap().to_string_lossy().to_string();
+                let teks = std::fs::read_to_string(&path).expect("baca b64");
+                std::fs::write(aset_out.join(&nama), decode_base64(&teks)).expect("tulis aset");
+            }
+        }
+    }
     // Hanya host Windows yang punya rc.exe; target juga harus
     // Windows biar resource-nya relevan.
     if !cfg!(windows) {
@@ -245,11 +265,12 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-    let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
     let ico = out_dir.join("arusin-island.ico");
     std::fs::write(&ico, ico_bytes()).expect("tulis ikon");
     let rc = out_dir.join("arusin-island.rc");
-    std::fs::write(&rc, "1 ICON \"arusin-island.ico\"\n").expect("tulis rc");
+    let manifest = out_dir.join("arusin-island.manifest");
+    std::fs::write(&manifest, MANIFEST).expect("tulis manifest");
+    std::fs::write(&rc, RC_TEKS).expect("tulis rc");
     let res = out_dir.join("arusin-island.res");
     // rc.exe ada di Windows SDK, tapi tidak selalu di PATH
     // (runner GitHub jalan cargo tanpa VS dev environment),
@@ -272,3 +293,53 @@ fn main() {
         }
     }
 }
+
+const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity version="0.1.0.0" processorArchitecture="amd64" name="ArusinIsland.App" type="win32"/>
+  <description>Arusin Island</description>
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+    </dependentAssembly>
+  </dependency>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+    </windowsSettings>
+  </application>
+</assembly>
+"#;
+const RC_TEKS: &str = r#"1 ICON "arusin-island.ico"
+1 24 "arusin-island.manifest"
+
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "Arusin"
+      VALUE "FileDescription", "Arusin Island (fork of luna-land, MIT)"
+      VALUE "FileVersion", "0.1.0"
+      VALUE "InternalName", "arusin-island-native"
+      VALUE "LegalCopyright", "MIT License - fork of luna-land by Fibyo Aezravarell"
+      VALUE "OriginalFilename", "Arusin-Island-Native.exe"
+      VALUE "ProductName", "Arusin Island"
+      VALUE "ProductVersion", "0.1.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
+"#;
