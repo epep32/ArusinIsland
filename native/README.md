@@ -107,3 +107,6 @@ JSON status. Client MCP POST JSON-RPC (`initialize`, `tools/list`,
 Client yang hanya bisa stdio tetap bisa pakai
 `Arusin-Island-Native.exe --mcp`. Server HTTP saja tanpa UI:
 `Arusin-Island-Native.exe --mcp-http`.
+
+Catatan rilis: build native diterbitkan ulang setelah release
+native 19-22 terhapus tidak sengaja; kode tidak berubah.
