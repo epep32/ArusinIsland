@@ -44,9 +44,11 @@ mod imp {
         EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, FindWindowW,
         GWL_EXSTYLE, GWLP_USERDATA, GetCursorPos, GetMessageW, GetWindowLongPtrW,
         GetWindowLongW, HHOOK, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IsWindowVisible, KBDLLHOOKSTRUCT,
-        KillTimer, LoadCursorW, LoadIconW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MSG,
+        KillTimer, LoadCursorW, LoadIconW, MB_ICONERROR, MB_OK, MF_CHECKED, MF_SEPARATOR,
+        MF_STRING, MSG, MessageBoxW,
         PBT_APMPOWERSTATUSCHANGE, PBT_POWERSETTINGCHANGE, PostMessageW, PostQuitMessage,
-        RegisterClassExW, RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+        RegisterClassExW, RegisterWindowMessageW, SMTO_ABORTIFHUNG, SW_HIDE, SW_SHOWNOACTIVATE,
+        SWP_NOACTIVATE, SendMessageTimeoutW,
         SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetCursor, SetForegroundWindow,
         SetTimer, SetWindowLongPtrW, SetWindowLongW, SetWindowPos, SetWindowsHookExW, ShowWindow,
         TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
@@ -332,14 +334,42 @@ mod imp {
         }
     }
 
+    pub fn show_startup_error(message: &str) {
+        let text: Vec<u16> = message.encode_utf16().chain([0]).collect();
+        let caption: Vec<u16> = "Arusin Island".encode_utf16().chain([0]).collect();
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                caption.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
+
     pub fn focus_existing_app() -> bool {
         unsafe {
             let hwnd = FindWindowW(std::ptr::null(), w!("Arusin Island · Island"));
-            if !hwnd.is_null() {
-                PostMessageW(hwnd, WM_OPEN_APP, 0, 0);
-                return true;
+            if hwnd.is_null() {
+                return false;
             }
-            false
+            // Instance lama bisa saja hang/crash tapi jendelanya masih ada.
+            // Kalau tidak merespons ping, jangan ikut close: mulai baru.
+            let mut result: usize = 0;
+            let ok = SendMessageTimeoutW(
+                hwnd,
+                0, // WM_NULL
+                0,
+                0,
+                SMTO_ABORTIFHUNG,
+                700,
+                &mut result,
+            );
+            if ok == 0 {
+                return false;
+            }
+            PostMessageW(hwnd, WM_OPEN_APP, 0, 0);
+            true
         }
     }
 
@@ -359,7 +389,7 @@ mod imp {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }
 
-        let cfg = app.config.lock().unwrap().clone();
+        let cfg = app.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
         sync_autostart_entry(cfg.auto_start);
         let monitors = enumerate_monitors();
         let initial_mon = resolve_target_monitor(&cfg.monitor_mode, None);
@@ -510,9 +540,9 @@ mod imp {
                 SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
                 let (lock, cv) = &*vsync_ctrl;
                 loop {
-                    let mut active = lock.lock().unwrap();
+                    let mut active = lock.lock().unwrap_or_else(|e| e.into_inner());
                     while !*active && !vsync_stop.load(Ordering::Acquire) {
-                        active = cv.wait(active).unwrap();
+                        active = cv.wait(active).unwrap_or_else(|e| e.into_inner());
                     }
                     drop(active);
                     if vsync_stop.load(Ordering::Acquire) {
@@ -525,7 +555,7 @@ mod imp {
                     if vsync_stop.load(Ordering::Acquire) {
                         break;
                     }
-                    if *lock.lock().unwrap() && !vsync_pending.swap(true, Ordering::AcqRel) {
+                    if *lock.lock().unwrap_or_else(|e| e.into_inner()) && !vsync_pending.swap(true, Ordering::AcqRel) {
                         PostMessageW(hwnd_raw as HWND, WM_VSYNC_TICK, 0, 0);
                     }
                 }
@@ -760,12 +790,12 @@ mod imp {
                 self.anim_running = true;
                 self.last_anim = Instant::now();
                 let (lock, cv) = &*self.vsync_ctrl;
-                *lock.lock().unwrap() = true;
+                *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
                 cv.notify_one();
             } else if !on && self.anim_running {
                 self.anim_running = false;
                 let (lock, _) = &*self.vsync_ctrl;
-                *lock.lock().unwrap() = false;
+                *lock.lock().unwrap_or_else(|e| e.into_inner()) = false;
             }
         }
 
@@ -1289,7 +1319,7 @@ mod imp {
                     AgentCommand::SendNote { text, title } => {
                         if !text.trim().is_empty() {
                             {
-                                let mut lib = self.app.library.lock().unwrap();
+                                let mut lib = self.app.library.lock().unwrap_or_else(|e| e.into_inner());
                                 if lib.notes.len() >= 30 {
                                     lib.notes.remove(0);
                                 }
@@ -1334,7 +1364,7 @@ mod imp {
 
         fn save_config(&mut self) {
             {
-                let mut shared_cfg = self.app.config.lock().unwrap();
+                let mut shared_cfg = self.app.config.lock().unwrap_or_else(|e| e.into_inner());
                 *shared_cfg = self.vm.config.clone();
             }
             let _ = self.vm.config.save(&self.app.directory);
@@ -1360,7 +1390,7 @@ mod imp {
             let mut translate_toggled_on = false;
             let mut clock_or_dl_changed = false;
             {
-                let shared_cfg = self.app.config.lock().unwrap();
+                let shared_cfg = self.app.config.lock().unwrap_or_else(|e| e.into_inner());
                 if shared_cfg.language != self.vm.config.language
                     || shared_cfg.notch_mode != self.vm.config.notch_mode
                     || shared_cfg.auto_peek != self.vm.config.auto_peek
@@ -1432,7 +1462,7 @@ mod imp {
                 self.ensure_anim_timer(true);
             }
 
-            let lib = self.app.library.lock().unwrap();
+            let lib = self.app.library.lock().unwrap_or_else(|e| e.into_inner());
             let pair_port = self.app.phone_port.load(std::sync::atomic::Ordering::SeqCst);
             let direct = crate::shared::current_direct_ap(&self.app);
             let direct_changed = self.vm.direct_ap.as_ref().map(|d| &d.ssid) != direct.as_ref().map(|d| &d.ssid);
@@ -1750,7 +1780,7 @@ mod imp {
                         match res {
                             Ok(info) => {
                                 {
-                                    *self.app.last_update.lock().unwrap() = Some(info.clone());
+                                    *self.app.last_update.lock().unwrap_or_else(|e| e.into_inner()) = Some(info.clone());
                                 }
                                 if info.update_available {
                                     self.latest_release = Some(info.clone());
@@ -1772,7 +1802,7 @@ mod imp {
                             self.auto_update_retry_count = 0;
                             unsafe { SetTimer(self.hwnd, TIMER_AUTO_UPDATE, 14_400_000, None) };
                             {
-                                *self.app.last_update.lock().unwrap() = Some(info.clone());
+                                *self.app.last_update.lock().unwrap_or_else(|e| e.into_inner()) = Some(info.clone());
                             }
                             if info.update_available {
                                 self.latest_release = Some(info.clone());
@@ -2739,7 +2769,7 @@ mod imp {
                         crate::shared::activate_saved_pairing(&self.app);
                     } else {
                         {
-                            let mut lib = self.app.library.lock().unwrap();
+                            let mut lib = self.app.library.lock().unwrap_or_else(|e| e.into_inner());
                             lib.pairing = None;
                         }
                         self.vm.direct_ap = None;
@@ -2830,7 +2860,7 @@ mod imp {
                 }
                 Action::ShareFile(id) => {
                     {
-                        let mut lib = self.app.library.lock().unwrap();
+                        let mut lib = self.app.library.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(key) = lib.pairing.clone() {
                             if let Some(f) = lib.files.iter_mut().find(|f| f.id.to_string() == id) {
                                 f.shared_with = Some(key);
@@ -2859,7 +2889,7 @@ mod imp {
                 }
                 Action::DeleteFile(id, _) => {
                     {
-                        let mut lib = self.app.library.lock().unwrap();
+                        let mut lib = self.app.library.lock().unwrap_or_else(|e| e.into_inner());
                         lib.files.retain(|f| f.id.to_string() != id);
                         let _ = persist_library(&self.app.directory, &lib.files);
                         remove_stored_file(&self.app.directory, &id);
@@ -2876,7 +2906,7 @@ mod imp {
                         return;
                     }
                     {
-                        let mut lib = self.app.library.lock().unwrap();
+                        let mut lib = self.app.library.lock().unwrap_or_else(|e| e.into_inner());
                         if lib.notes.len() >= 30 {
                             lib.notes.remove(0);
                         }
@@ -3638,6 +3668,22 @@ mod imp {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
+        // Satu panic di handler pesan tidak boleh mematikan aplikasi
+        // (dulu panic=abort: aplikasi langsung close tanpa pesan).
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+            wnd_proc_inner(hwnd, msg, wparam, lparam)
+        })) {
+            Ok(r) => r,
+            Err(_) => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    unsafe fn wnd_proc_inner(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
         let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut Host;
         if ptr.is_null() {
             return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
@@ -4286,10 +4332,12 @@ mod imp {
 
 #[cfg(windows)]
 pub use imp::{
-    focus_existing_app, notify_agent_ipc, quit_island_from_app, run, toggle_island_from_app,
-    wait_for_previous_instance_exit,
+    focus_existing_app, notify_agent_ipc, quit_island_from_app, run, show_startup_error,
+    toggle_island_from_app, wait_for_previous_instance_exit,
 };
 
+#[cfg(not(windows))]
+pub fn show_startup_error(_message: &str) {}
 #[cfg(not(windows))]
 pub fn toggle_island_from_app() {}
 #[cfg(not(windows))]

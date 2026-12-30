@@ -298,7 +298,7 @@ impl VoiceRecorder {
                 .name("voice-rec".into())
                 .spawn(move || {
                     if let Err(e) = imp::record_loop(sf, lb, sp, ready_tx) {
-                        *er.lock().unwrap() = Some(e);
+                        *er.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
                     }
                 })
                 .map_err(|e| format!("Cannot spawn recorder thread: {e}"))?;
@@ -338,10 +338,10 @@ impl VoiceRecorder {
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
-        if let Some(err) = self.error.lock().unwrap().take() {
+        if let Some(err) = self.error.lock().unwrap_or_else(|e| e.into_inner()).take() {
             return Err(err);
         }
-        let mut guard = self.samples.lock().unwrap();
+        let mut guard = self.samples.lock().unwrap_or_else(|e| e.into_inner());
         Ok(std::mem::take(&mut *guard))
     }
 }
@@ -485,7 +485,7 @@ mod imp {
                     let count = recorded / 2;
                     if count > 0 {
                         let mut sum_sq = 0.0f64;
-                        let mut guard = samples.lock().unwrap();
+                        let mut guard = samples.lock().unwrap_or_else(|e| e.into_inner());
                         let allow = MAX_SAMPLES.saturating_sub(guard.len());
                         let take_n = count.min(allow);
                         for k in 0..count {
@@ -524,7 +524,7 @@ mod imp {
                 let recorded = (hdrs[i].dw_bytes_recorded as usize).min(CHUNK_BYTES);
                 if (hdrs[i].dw_flags & WHDR_DONE) != 0 && recorded >= 2 {
                     let count = recorded / 2;
-                    let mut guard = samples.lock().unwrap();
+                    let mut guard = samples.lock().unwrap_or_else(|e| e.into_inner());
                     for k in 0..count {
                         if guard.len() >= MAX_SAMPLES {
                             break;

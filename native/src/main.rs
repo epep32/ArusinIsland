@@ -134,7 +134,15 @@ fn detect_networks() -> (Vec<Ipv4Addr>, Option<Ipv4Addr>) {
 }
 
 fn load_app(directory: PathBuf) -> Result<Shared, Box<dyn Error>> {
-    std::fs::create_dir_all(directory.join("files"))?;
+    // Folder data lama bisa terkunci/rusak; jangan langsung close,
+    // pindah ke folder sementara supaya aplikasi tetap terbuka.
+    let directory = if std::fs::create_dir_all(directory.join("files")).is_ok() {
+        directory
+    } else {
+        let fallback = std::env::temp_dir().join("ArusinIsland");
+        let _ = std::fs::create_dir_all(fallback.join("files"));
+        fallback
+    };
     let files: Vec<Entry> = match std::fs::read(directory.join("library.json")) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -270,14 +278,36 @@ fn main() -> Result<(), Box<dyn Error>> {
         if island_win::focus_existing_app() {
             return Ok(());
         }
-        let app = load_app(data_dir)?;
-        if let Some(port) = agent_bridge::spawn_mcp_http_server(
-            app.directory.clone(),
-            agent_bridge::MCP_HTTP_PORT,
-        ) {
-            app.mcp_port.store(port, Ordering::SeqCst);
+        // Error startup jangan diam-diam close (subsystem windows tidak
+        // punya konsol): catat ke crash.log dan tampilkan pesan formal.
+        let start = |data_dir: PathBuf| -> Result<(), Box<dyn Error>> {
+            let app = load_app(data_dir)?;
+            if let Some(port) = agent_bridge::spawn_mcp_http_server(
+                app.directory.clone(),
+                agent_bridge::MCP_HTTP_PORT,
+            ) {
+                app.mcp_port.store(port, Ordering::SeqCst);
+            }
+            island_win::run(app, !args.background)?;
+            Ok(())
+        };
+        if let Err(error) = start(data_dir.clone()) {
+            let log_path = data_dir.join("crash.log");
+            let _ = std::fs::create_dir_all(&data_dir);
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&log_path)
+            {
+                use std::io::Write;
+                let _ = writeln!(file, "startup error v{APP_VERSION}: {error}");
+            }
+            island_win::show_startup_error(&format!(
+                "Arusin Island gagal dibuka.\n\n{error}\n\nDetail tercatat di:\n{}",
+                log_path.display()
+            ));
+            return Err(error);
         }
-        island_win::run(app, !args.background)?;
         return Ok(());
     }
 
@@ -516,7 +546,7 @@ async fn badge_png() -> impl IntoResponse {
 
 async fn metrics(State(app): State<Shared>) -> impl IntoResponse {
     let mem = win_system::memory_metrics();
-    let cfg = app.config.lock().unwrap().clone();
+    let cfg = app.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
     Json(serde_json::json!({
         "version": APP_VERSION,
         "privateMb": (mem.private_mb * 100.0).round() / 100.0,
@@ -527,7 +557,7 @@ async fn metrics(State(app): State<Shared>) -> impl IntoResponse {
 }
 
 async fn get_config(State(app): State<Shared>) -> impl IntoResponse {
-    let cfg = app.config.lock().unwrap().clone();
+    let cfg = app.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
     Json(cfg)
 }
 
@@ -537,7 +567,7 @@ async fn save_config(
 ) -> Result<StatusCode, HttpError> {
     incoming.normalize();
     {
-        let mut guard = app.config.lock().unwrap();
+        let mut guard = app.config.lock().unwrap_or_else(|e| e.into_inner());
         *guard = incoming.clone();
     }
     incoming.save(&app.directory).map_err(|_| IO_ERROR)?;
@@ -545,13 +575,13 @@ async fn save_config(
 }
 
 async fn api_update_check(State(app): State<Shared>) -> impl IntoResponse {
-    let repo = app.config.lock().unwrap().update_repo.clone();
+    let repo = app.config.lock().unwrap_or_else(|e| e.into_inner()).update_repo.clone();
     let res = tokio::task::spawn_blocking(move || check_latest_release(&repo))
         .await
         .unwrap_or_else(|_| Err("Task failed".into()));
     match res {
         Ok(info) => {
-            *app.last_update.lock().unwrap() = Some(info.clone());
+            *app.last_update.lock().unwrap_or_else(|e| e.into_inner()) = Some(info.clone());
             (StatusCode::OK, Json(serde_json::json!({ "ok": true, "release": info })))
         }
         Err(err) => (StatusCode::OK, Json(serde_json::json!({ "ok": false, "error": err }))),
@@ -559,7 +589,7 @@ async fn api_update_check(State(app): State<Shared>) -> impl IntoResponse {
 }
 
 async fn api_update_apply(State(app): State<Shared>) -> impl IntoResponse {
-    let Some(info) = app.last_update.lock().unwrap().clone() else {
+    let Some(info) = app.last_update.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         return (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "ok": false, "error": "Check for updates first." })),
@@ -608,7 +638,7 @@ async fn phone_page(
 }
 
 fn authorize(app: &App, key: &str) -> Result<(), HttpError> {
-    if app.library.lock().unwrap().pairing.as_deref() == Some(key) {
+    if app.library.lock().unwrap_or_else(|e| e.into_inner()).pairing.as_deref() == Some(key) {
         Ok(())
     } else {
         Err(NOT_FOUND)
@@ -616,7 +646,7 @@ fn authorize(app: &App, key: &str) -> Result<(), HttpError> {
 }
 
 async fn desktop_state(State(app): State<Shared>) -> impl IntoResponse {
-    let library = app.library.lock().unwrap();
+    let library = app.library.lock().unwrap_or_else(|e| e.into_inner());
     Json(serde_json::json!({
         "files": library.files,
         "notes": library.notes,
@@ -628,7 +658,7 @@ async fn desktop_state(State(app): State<Shared>) -> impl IntoResponse {
 }
 
 async fn pair(State(app): State<Shared>) -> StatusCode {
-    let mut library = app.library.lock().unwrap();
+    let mut library = app.library.lock().unwrap_or_else(|e| e.into_inner());
     if library.pairing.is_none() {
         library.pairing = Some(Uuid::new_v4().simple().to_string());
         library.notes.clear();
@@ -637,7 +667,7 @@ async fn pair(State(app): State<Shared>) -> StatusCode {
 }
 
 async fn unpair(State(app): State<Shared>) -> StatusCode {
-    let mut library = app.library.lock().unwrap();
+    let mut library = app.library.lock().unwrap_or_else(|e| e.into_inner());
     library.pairing = None;
     library.notes.clear();
     StatusCode::NO_CONTENT
@@ -647,7 +677,7 @@ async fn matrix(
     State(app): State<Shared>,
     RoutePath(ip): RoutePath<Ipv4Addr>,
 ) -> Result<Json<Vec<bool>>, HttpError> {
-    let library = app.library.lock().unwrap();
+    let library = app.library.lock().unwrap_or_else(|e| e.into_inner());
     let key = library
         .pairing
         .as_ref()
@@ -662,7 +692,7 @@ async fn qr(
     State(app): State<Shared>,
     RoutePath(ip): RoutePath<Ipv4Addr>,
 ) -> Result<impl IntoResponse, HttpError> {
-    let library = app.library.lock().unwrap();
+    let library = app.library.lock().unwrap_or_else(|e| e.into_inner());
     let key = library
         .pairing
         .as_ref()
@@ -682,7 +712,7 @@ async fn phone_state(
     State(app): State<Shared>,
     RoutePath(key): RoutePath<String>,
 ) -> Result<impl IntoResponse, HttpError> {
-    let library = app.library.lock().unwrap();
+    let library = app.library.lock().unwrap_or_else(|e| e.into_inner());
     if library.pairing.as_deref() != Some(&key) {
         return Err(NOT_FOUND);
     }
@@ -766,7 +796,7 @@ async fn store_file(
         .map_err(|_| IO_ERROR)?;
     let result = async {
         let bytes = write_upload(file, request.into_body()).await?;
-        let mut library = app.library.lock().unwrap();
+        let mut library = app.library.lock().unwrap_or_else(|e| e.into_inner());
         if from.is_some() && library.pairing.as_deref() != from {
             return Err(NOT_FOUND);
         }
@@ -796,7 +826,7 @@ async fn share_file(
     State(app): State<Shared>,
     RoutePath(id): RoutePath<Uuid>,
 ) -> Result<StatusCode, HttpError> {
-    let mut library = app.library.lock().unwrap();
+    let mut library = app.library.lock().unwrap_or_else(|e| e.into_inner());
     let key = library
         .pairing
         .clone()
@@ -814,7 +844,7 @@ async fn remove_file(
     RoutePath(id): RoutePath<Uuid>,
 ) -> Result<StatusCode, HttpError> {
     {
-        let mut library = app.library.lock().unwrap();
+        let mut library = app.library.lock().unwrap_or_else(|e| e.into_inner());
         let files: Vec<_> = library.files.iter().filter(|file| file.id != id).cloned().collect();
         if files.len() == library.files.len() {
             return Err(NOT_FOUND);
@@ -849,7 +879,7 @@ async fn download(
     request: Request,
 ) -> Result<Response, HttpError> {
     let entry = {
-        let library = app.library.lock().unwrap();
+        let library = app.library.lock().unwrap_or_else(|e| e.into_inner());
         if key.is_some() && library.pairing.as_deref() != key {
             return Err(NOT_FOUND);
         }
@@ -917,7 +947,7 @@ fn note(app: &App, key: Option<&str>, text: String) -> Result<StatusCode, HttpEr
     if text.trim().is_empty() {
         return Err((StatusCode::BAD_REQUEST, "Write a message first."));
     }
-    let mut library = app.library.lock().unwrap();
+    let mut library = app.library.lock().unwrap_or_else(|e| e.into_inner());
     if library.pairing.is_none() || (key.is_some() && library.pairing.as_deref() != key) {
         return Err(NOT_FOUND);
     }
@@ -944,7 +974,7 @@ async fn phone_delete_note(
 }
 
 fn remove_note(app: &App, key: Option<&str>, id: Uuid) -> Result<StatusCode, HttpError> {
-    let mut library = app.library.lock().unwrap();
+    let mut library = app.library.lock().unwrap_or_else(|e| e.into_inner());
     if key.is_some() && library.pairing.as_deref() != key {
         return Err(NOT_FOUND);
     }
@@ -969,7 +999,7 @@ async fn phone_clear_notes(
 }
 
 fn clear_notes_http(app: &App, key: Option<&str>) -> Result<StatusCode, HttpError> {
-    let mut library = app.library.lock().unwrap();
+    let mut library = app.library.lock().unwrap_or_else(|e| e.into_inner());
     if key.is_some() && library.pairing.as_deref() != key {
         return Err(NOT_FOUND);
     }

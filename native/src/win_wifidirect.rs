@@ -95,7 +95,7 @@ mod imp {
         }
 
         pub fn stop(&self) {
-            if let Some(tx) = self.stop_tx.lock().unwrap().take() {
+            if let Some(tx) = self.stop_tx.lock().unwrap_or_else(|e| e.into_inner()).take() {
                 let _ = tx.send(());
             }
         }
@@ -128,7 +128,7 @@ mod imp {
                                 if let Ok(id) = info.Id() {
                                     if let Ok(op) = WiFiDirectDevice::FromIdAsync(&id) {
                                         if let Ok(dev) = op.get() {
-                                            devs.lock().unwrap().push(dev);
+                                            devs.lock().unwrap_or_else(|e| e.into_inner()).push(dev);
                                         }
                                     }
                                 }
@@ -186,7 +186,7 @@ mod imp {
         >::new(move |_, args| {
             if let Some(a) = args.as_ref() {
                 if let Ok(e) = a.Error() {
-                    *err_cb.lock().unwrap() = Some(e);
+                    *err_cb.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
                 }
             }
             Ok(())
@@ -212,7 +212,7 @@ mod imp {
                         break;
                     }
                 } else if status == WiFiDirectAdvertisementPublisherStatus::Aborted {
-                    let code = *last_err.lock().unwrap();
+                    let code = *last_err.lock().unwrap_or_else(|e| e.into_inner());
                     let _ = publisher.Stop();
                     return Err(match code {
                         Some(WiFiDirectError::RadioNotAvailable) => {

@@ -1882,7 +1882,7 @@ mod host {
     }
 
     fn run_app_window(app: Shared) {
-        let cfg = app.config.lock().unwrap().clone();
+        let cfg = app.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let autostart = cfg.auto_start;
         let guide_step = None;
         let (bg_tx, bg_rx) = mpsc::channel();
@@ -2014,7 +2014,7 @@ mod host {
     impl WinState {
         fn sync_state(&mut self) {
             self.vm.memory = memory_metrics();
-            self.vm.config = self.app.config.lock().unwrap().clone();
+            self.vm.config = self.app.config.lock().unwrap_or_else(|e| e.into_inner()).clone();
             self.vm.autostart = self.vm.config.auto_start;
             let next_port = self.app.phone_port.load(Ordering::SeqCst);
             let port_changed = self.vm.phone_port != next_port;
@@ -2022,7 +2022,7 @@ mod host {
             self.vm.mcp_port = self.app.mcp_port.load(Ordering::SeqCst);
 
             if !matches!(self.vm.update_state, AppUpdateState::Checking | AppUpdateState::Downloading(_)) {
-                if let Some(info) = self.app.last_update.lock().unwrap().clone() {
+                if let Some(info) = self.app.last_update.lock().unwrap_or_else(|e| e.into_inner()).clone() {
                     if info.update_available {
                         self.vm.latest_release = Some(info.clone());
                         self.vm.update_state = AppUpdateState::Available(info);
@@ -2032,7 +2032,7 @@ mod host {
                 }
             }
 
-            let lib = self.app.library.lock().unwrap();
+            let lib = self.app.library.lock().unwrap_or_else(|e| e.into_inner());
             let direct = crate::shared::current_direct_ap(&self.app);
             let direct_changed = self.vm.direct_ap.as_ref().map(|d| &d.ssid) != direct.as_ref().map(|d| &d.ssid);
             let pair_changed = self.vm.pairing_key != lib.pairing || port_changed || direct_changed;
@@ -2098,7 +2098,7 @@ mod host {
         }
 
         fn save_cfg(&mut self) {
-            *self.app.config.lock().unwrap() = self.vm.config.clone();
+            *self.app.config.lock().unwrap_or_else(|e| e.into_inner()) = self.vm.config.clone();
             let _ = self.vm.config.save(&self.app.directory);
         }
 
@@ -2243,7 +2243,7 @@ mod host {
                         }
                     } else {
                         {
-                            let mut lib = self.app.library.lock().unwrap();
+                            let mut lib = self.app.library.lock().unwrap_or_else(|e| e.into_inner());
                             lib.pairing = None;
                         }
                         self.vm.direct_ap = None;
@@ -2329,7 +2329,7 @@ mod host {
                 }
                 AppAction::ShareFile(id) => {
                     {
-                        let mut lib = self.app.library.lock().unwrap();
+                        let mut lib = self.app.library.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(key) = lib.pairing.clone() {
                             if let Some(f) = lib.files.iter_mut().find(|f| f.id.to_string() == id) {
                                 f.shared_with = Some(key);
@@ -2349,7 +2349,7 @@ mod host {
                 }
                 AppAction::DeleteFile(id) => {
                     {
-                        let mut lib = self.app.library.lock().unwrap();
+                        let mut lib = self.app.library.lock().unwrap_or_else(|e| e.into_inner());
                         lib.files.retain(|f| f.id.to_string() != id);
                         let _ = persist_library(&self.app.directory, &lib.files);
                         remove_stored_file(&self.app.directory, &id);
@@ -2363,7 +2363,7 @@ mod host {
                     let txt = self.vm.note_draft.trim().to_string();
                     if txt.is_empty() { return; }
                     {
-                        let mut lib = self.app.library.lock().unwrap();
+                        let mut lib = self.app.library.lock().unwrap_or_else(|e| e.into_inner());
                         if lib.notes.len() >= 30 { lib.notes.remove(0); }
                         lib.notes.push(Note::new(false, txt));
                         let _ = persist_notes(&self.app.directory, &lib.notes);
@@ -2480,6 +2480,15 @@ mod host {
     }
 
     unsafe extern "system" fn app_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+            app_wnd_proc_inner(hwnd, msg, wparam, lparam)
+        })) {
+            Ok(r) => r,
+            Err(_) => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    unsafe fn app_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut WinState;
         if ptr.is_null() {
             return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
@@ -2676,7 +2685,7 @@ mod host {
                     match ev {
                         BgMsg::Checked(res) => match res {
                             Ok(info) => {
-                                *st.app.last_update.lock().unwrap() = Some(info.clone());
+                                *st.app.last_update.lock().unwrap_or_else(|e| e.into_inner()) = Some(info.clone());
                                 if info.update_available {
                                     st.vm.latest_release = Some(info.clone());
                                     st.vm.update_state = AppUpdateState::Available(info);

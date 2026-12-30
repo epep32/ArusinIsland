@@ -175,7 +175,7 @@ pub fn ensure_phone_server_started(app: &Shared) {
     if app.phone_port.load(Ordering::SeqCst) > 0 {
         return;
     }
-    let mut guard = app.phone_shutdown.lock().unwrap();
+    let mut guard = app.phone_shutdown.lock().unwrap_or_else(|e| e.into_inner());
     if app.phone_port.load(Ordering::SeqCst) > 0 {
         return;
     }
@@ -221,10 +221,10 @@ pub fn ensure_phone_server_started(app: &Shared) {
 pub fn activate_saved_pairing(app: &Shared) -> String {
     ensure_phone_server_started(app);
     let key = {
-        let mut cfg = app.config.lock().unwrap();
+        let mut cfg = app.config.lock().unwrap_or_else(|e| e.into_inner());
         cfg.ensure_saved_pairing_key(&app.directory)
     };
-    let mut lib = app.library.lock().unwrap();
+    let mut lib = app.library.lock().unwrap_or_else(|e| e.into_inner());
     lib.pairing = Some(key.clone());
     drop(lib);
     if !crate::win_system::is_public_firewall_allowed() {
@@ -236,17 +236,17 @@ pub fn activate_saved_pairing(app: &Shared) -> String {
 pub fn reset_saved_pairing_session(app: &Shared) -> bool {
     let was_direct = current_direct_ap(app).is_some();
     let new_key = {
-        let mut cfg = app.config.lock().unwrap();
+        let mut cfg = app.config.lock().unwrap_or_else(|e| e.into_inner());
         cfg.reset_saved_pairing(&app.directory)
     };
     {
-        let mut lib = app.library.lock().unwrap();
+        let mut lib = app.library.lock().unwrap_or_else(|e| e.into_inner());
         if lib.pairing.is_some() {
             lib.pairing = Some(new_key);
         }
     }
     if was_direct {
-        if let Some(ap) = app.direct_ap.lock().unwrap().take() {
+        if let Some(ap) = app.direct_ap.lock().unwrap_or_else(|e| e.into_inner()).take() {
             ap.stop();
         }
         let _ = start_direct_offline(app);
@@ -257,7 +257,7 @@ pub fn reset_saved_pairing_session(app: &Shared) -> bool {
 
 pub fn start_direct_offline(app: &Shared) -> Result<DirectApInfo, String> {
     let saved_creds = {
-        let mut cfg = app.config.lock().unwrap();
+        let mut cfg = app.config.lock().unwrap_or_else(|e| e.into_inner());
         cfg.ensure_saved_direct_creds(&app.directory)
     };
     let info = if let Some(existing) = current_direct_ap(app) {
@@ -265,7 +265,7 @@ pub fn start_direct_offline(app: &Shared) -> Result<DirectApInfo, String> {
     } else {
         let handle = DirectApHandle::start(Some(saved_creds))?;
         let info = handle.info.clone();
-        *app.direct_ap.lock().unwrap() = Some(handle);
+        *app.direct_ap.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
         info
     };
     activate_saved_pairing(app);
@@ -273,21 +273,21 @@ pub fn start_direct_offline(app: &Shared) -> Result<DirectApInfo, String> {
 }
 
 pub fn current_direct_ap(app: &App) -> Option<DirectApInfo> {
-    app.direct_ap.lock().unwrap().as_ref().map(|h| h.info.clone())
+    app.direct_ap.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|h| h.info.clone())
 }
 
 pub fn stop_phone_server(app: &Shared) {
-    if let Some(ap) = app.direct_ap.lock().unwrap().take() {
+    if let Some(ap) = app.direct_ap.lock().unwrap_or_else(|e| e.into_inner()).take() {
         ap.stop();
     }
-    if let Some(tx) = app.phone_shutdown.lock().unwrap().take() {
+    if let Some(tx) = app.phone_shutdown.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = tx.send(());
     }
     app.phone_port.store(0, Ordering::SeqCst);
 }
 
 pub fn delete_note_by_id(app: &App, id: Uuid) -> bool {
-    let mut lib = app.library.lock().unwrap();
+    let mut lib = app.library.lock().unwrap_or_else(|e| e.into_inner());
     let before = lib.notes.len();
     lib.notes.retain(|n| n.id != id);
     let removed = lib.notes.len() != before;
@@ -298,7 +298,7 @@ pub fn delete_note_by_id(app: &App, id: Uuid) -> bool {
 }
 
 pub fn clear_all_notes(app: &App) {
-    let mut lib = app.library.lock().unwrap();
+    let mut lib = app.library.lock().unwrap_or_else(|e| e.into_inner());
     lib.notes.clear();
     let _ = persist_notes(&app.directory, &lib.notes);
 }
@@ -373,7 +373,7 @@ pub fn add_local_file(app: &App, src_path: &Path, auto_share: bool) -> Result<En
     let id = Uuid::new_v4();
     let dest = app.directory.join("files").join(id.to_string());
     let bytes = std::fs::copy(src_path, &dest).map_err(|e| e.to_string())?;
-    let mut lib = app.library.lock().unwrap();
+    let mut lib = app.library.lock().unwrap_or_else(|e| e.into_inner());
     let shared_with = if auto_share { lib.pairing.clone() } else { None };
     let entry = Entry {
         id,
