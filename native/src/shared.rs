@@ -162,6 +162,7 @@ pub struct App {
     pub config: Mutex<UiConfig>,
     pub last_update: Mutex<Option<UpdateCheckResult>>,
     pub phone_port: AtomicU16,
+    pub mcp_port: AtomicU16,
     pub phone_shutdown: Mutex<Option<oneshot::Sender<()>>>,
     pub direct_ap: Mutex<Option<DirectApHandle>>,
     pub addresses: Vec<Ipv4Addr>,

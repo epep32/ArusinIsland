@@ -74,6 +74,9 @@ struct Args {
     relaunch: bool,
     #[arg(long)]
     mcp: bool,
+    /// Jalankan server MCP HTTP saja (http://127.0.0.1:47822/mcp), tanpa UI.
+    #[arg(long)]
+    mcp_http: bool,
     #[arg(long)]
     render_preview: Option<PathBuf>,
 }
@@ -153,6 +156,7 @@ fn load_app(directory: PathBuf) -> Result<Shared, Box<dyn Error>> {
         config: Mutex::new(ui_config),
         last_update: Mutex::new(None),
         phone_port: AtomicU16::new(0),
+        mcp_port: AtomicU16::new(0),
         phone_shutdown: Mutex::new(None),
         direct_ap: Mutex::new(None),
         addresses,
@@ -214,6 +218,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
+    if args.mcp_http {
+        let port = agent_bridge::spawn_mcp_http_server(data_dir, agent_bridge::MCP_HTTP_PORT)
+            .ok_or("Gagal membuka port MCP HTTP")?;
+        println!("MCP Arusin Island: {}", agent_bridge::mcp_http_url(port));
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+        }
+    }
+
     if let Some(cmd) = args.command {
         let agent_cmd = match cmd {
             CliCommand::Send { path, message, open } => {
@@ -258,6 +271,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         let app = load_app(data_dir)?;
+        if let Some(port) = agent_bridge::spawn_mcp_http_server(
+            app.directory.clone(),
+            agent_bridge::MCP_HTTP_PORT,
+        ) {
+            app.mcp_port.store(port, Ordering::SeqCst);
+        }
         island_win::run(app, !args.background)?;
         return Ok(());
     }
@@ -270,6 +289,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 async fn async_headless(args: Args) -> Result<(), Box<dyn Error>> {
     let app = load_app(resolve_data_dir(args.data_dir))?;
+    if let Some(port) = agent_bridge::spawn_mcp_http_server(
+        app.directory.clone(),
+        agent_bridge::MCP_HTTP_PORT,
+    ) {
+        app.mcp_port.store(port, Ordering::SeqCst);
+        println!("MCP Arusin Island: {}", agent_bridge::mcp_http_url(port));
+    }
     let desk_address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, args.desktop_port);
     let desktop = TcpListener::bind(desk_address).await?;
     let phone = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)).await?;

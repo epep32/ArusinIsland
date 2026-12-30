@@ -1,4 +1,5 @@
-use std::io::{BufRead, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -88,10 +89,32 @@ pub fn drain_queue(data_dir: &Path) -> Vec<AgentCommand> {
     out
 }
 
-pub fn mcp_config_snippet() -> String {
+pub const MCP_HTTP_PORT: u16 = 47822;
+pub const MCP_HTTP_PATH: &str = "/mcp";
+
+pub fn mcp_http_url(port: u16) -> String {
+    let port = if port == 0 { MCP_HTTP_PORT } else { port };
+    format!("http://127.0.0.1:{port}{MCP_HTTP_PATH}")
+}
+
+/// Config siap tempel untuk client MCP yang mendukung Streamable HTTP.
+/// Alamatnya URL lengkap (localhost + port + path), bukan IP mentah.
+pub fn mcp_http_config_snippet(port: u16) -> String {
+    serde_json::to_string_pretty(&json!({
+        "mcpServers": {
+            "arusin-island": {
+                "url": mcp_http_url(port)
+            }
+        }
+    }))
+    .unwrap_or_default()
+}
+
+/// Config stdio lama, tetap disediakan untuk client yang hanya bisa stdio.
+pub fn mcp_stdio_config_snippet() -> String {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| r"C:\Users\<USER>\AppData\Local\Programs\Arusin Island\Arusin Island.exe".into());
+        .unwrap_or_else(|_| r"C:\Users\<USER>\AppData\Local\Programs\Arusin Island\Arusin-Island-Native.exe".into());
     serde_json::to_string_pretty(&json!({
         "mcpServers": {
             "arusin-island": {
@@ -101,6 +124,10 @@ pub fn mcp_config_snippet() -> String {
         }
     }))
     .unwrap_or_default()
+}
+
+pub fn mcp_config_snippet() -> String {
+    mcp_http_config_snippet(MCP_HTTP_PORT)
 }
 
 pub fn handle_mcp_request(data_dir: &Path, req: &Value) -> Option<Value> {
@@ -117,7 +144,7 @@ pub fn handle_mcp_request(data_dir: &Path, req: &Value) -> Option<Value> {
             "jsonrpc": "2.0",
             "id": id,
             "result": {
-                "protocolVersion": "2024-11-05",
+                "protocolVersion": req.get("params").and_then(|p| p.get("protocolVersion")).and_then(|v| v.as_str()).unwrap_or("2025-03-26"),
                 "capabilities": {
                     "tools": {}
                 },
@@ -127,6 +154,9 @@ pub fn handle_mcp_request(data_dir: &Path, req: &Value) -> Option<Value> {
                 }
             }
         })),
+        "resources/list" => Some(json!({"jsonrpc": "2.0", "id": id, "result": {"resources": []}})),
+        "resources/templates/list" => Some(json!({"jsonrpc": "2.0", "id": id, "result": {"resourceTemplates": []}})),
+        "prompts/list" => Some(json!({"jsonrpc": "2.0", "id": id, "result": {"prompts": []}})),
         "ping" => Some(json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -312,6 +342,114 @@ pub fn handle_mcp_request(data_dir: &Path, req: &Value) -> Option<Value> {
     }
 }
 
+
+/// Server MCP Streamable HTTP di 127.0.0.1 saja (bukan LAN, bukan IP mentah).
+/// Endpoint: POST http://127.0.0.1:<port>/mcp  (JSON-RPC)
+///           GET  http://127.0.0.1:<port>/mcp  (info/status, buat cek di browser)
+/// Port 47822 dicoba dulu; kalau dipakai, port bebas lain dan port aslinya
+/// dikembalikan supaya setting menampilkan URL yang benar-benar jalan.
+pub fn spawn_mcp_http_server(data_dir: PathBuf, preferred_port: u16) -> Option<u16> {
+    let listener = TcpListener::bind(("127.0.0.1", preferred_port))
+        .or_else(|_| TcpListener::bind(("127.0.0.1", 0)))
+        .ok()?;
+    let port = listener.local_addr().ok()?.port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            if let Ok(stream) = stream {
+                let dir = data_dir.clone();
+                std::thread::spawn(move || handle_mcp_http_conn(stream, &dir, port));
+            }
+        }
+    });
+    Some(port)
+}
+
+fn http_respond(stream: &mut TcpStream, status: &str, body: &str) {
+    let resp = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nMcp-Session-Id: arusin-island\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(resp.as_bytes());
+    let _ = stream.flush();
+}
+
+fn handle_mcp_http_conn(mut stream: TcpStream, data_dir: &Path, port: u16) {
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(10)));
+    let Ok(clone) = stream.try_clone() else { return };
+    let mut reader = BufReader::new(clone);
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line).is_err() {
+        return;
+    }
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let path = parts.next().unwrap_or("/").to_string();
+    let path = path.split('?').next().unwrap_or("/").to_string();
+    let mut content_length = 0usize;
+    loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {
+                let line = line.trim();
+                if line.is_empty() {
+                    break;
+                }
+                if let Some((k, v)) = line.split_once(':') {
+                    if k.eq_ignore_ascii_case("content-length") {
+                        content_length = v.trim().parse().unwrap_or(0);
+                    }
+                }
+            }
+            Err(_) => return,
+        }
+    }
+    if path != MCP_HTTP_PATH && path != "/" {
+        http_respond(&mut stream, "404 Not Found", &json!({"error": "not found", "mcp": mcp_http_url(port)}).to_string());
+        return;
+    }
+    if method == "GET" {
+        http_respond(&mut stream, "200 OK", &json!({
+            "name": "arusin-island",
+            "version": APP_VERSION,
+            "transport": "streamable-http",
+            "url": mcp_http_url(port),
+            "usage": "POST JSON-RPC ke URL ini, atau tempel config MCP dari setting Arusin Island > AI Agent."
+        }).to_string());
+        return;
+    }
+    if method != "POST" {
+        http_respond(&mut stream, "405 Method Not Allowed", &json!({"error": "use POST"}).to_string());
+        return;
+    }
+    if content_length == 0 || content_length > 1024 * 1024 {
+        http_respond(&mut stream, "400 Bad Request", &json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"empty or too large body"}}).to_string());
+        return;
+    }
+    let mut body = vec![0u8; content_length];
+    if reader.read_exact(&mut body).is_err() {
+        return;
+    }
+    let Ok(req) = serde_json::from_slice::<Value>(&body) else {
+        http_respond(&mut stream, "400 Bad Request", &json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}).to_string());
+        return;
+    };
+    // Batch JSON-RPC + notifikasi (tanpa id -> 202, sesuai Streamable HTTP).
+    if let Some(arr) = req.as_array() {
+        let resps: Vec<Value> = arr.iter().filter_map(|r| handle_mcp_request(data_dir, r)).collect();
+        if resps.is_empty() {
+            http_respond(&mut stream, "202 Accepted", "");
+        } else {
+            http_respond(&mut stream, "200 OK", &Value::Array(resps).to_string());
+        }
+        return;
+    }
+    match handle_mcp_request(data_dir, &req) {
+        Some(resp) => http_respond(&mut stream, "200 OK", &resp.to_string()),
+        None => http_respond(&mut stream, "202 Accepted", ""),
+    }
+}
+
 pub fn run_mcp_server(data_dir: PathBuf) -> std::io::Result<()> {
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout().lock();
@@ -393,6 +531,40 @@ mod tests {
         assert!(matches!(&cmds[1], AgentCommand::SetActivity { progress: Some(75), .. }));
         assert!(drain_queue(&tmp).is_empty());
 
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn mcp_http_endpoint_answers() {
+        let tmp = std::env::temp_dir().join(format!("arusin-mcp-http-{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let port = spawn_mcp_http_server(tmp.clone(), 0).expect("bind mcp http");
+        assert!(port > 0);
+        assert_eq!(mcp_http_url(port), format!("http://127.0.0.1:{port}/mcp"));
+        assert!(mcp_http_config_snippet(port).contains(&mcp_http_url(port)));
+
+        let post = |body: &str| -> String {
+            let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            write!(c, "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+            let mut out = String::new();
+            c.read_to_string(&mut out).unwrap();
+            out
+        };
+        let init = post(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}"#);
+        assert!(init.contains("200 OK") && init.contains("arusin-island"), "{init}");
+        let tools = post(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
+        assert!(tools.contains("arusin_drop_file"), "{tools}");
+        let call = post(r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"arusin_send_note","arguments":{"text":"halo mcp"}}}"#);
+        assert!(call.contains("Sent note"), "{call}");
+        assert_eq!(drain_queue(&tmp).len(), 1);
+        let notif = post(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+        assert!(notif.contains("202"), "{notif}");
+
+        let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(c, "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").unwrap();
+        let mut out = String::new();
+        c.read_to_string(&mut out).unwrap();
+        assert!(out.contains("streamable-http"), "{out}");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

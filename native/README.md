@@ -36,3 +36,39 @@ juga. Nomor build CI (`GITHUB_RUN_NUMBER`) tampil di setting sebagai
 - luna-land © 2026 Fibyo Aezravarell — MIT License, teks lengkap di
   `LICENSE`, atribusi di `NOTICE.md`.
 - Font Inter dan Geist mengikuti lisensi masing-masing (SIL OFL).
+
+## MCP (AI Agent)
+
+Saat Arusin Island jalan, server MCP Streamable HTTP ikut jalan di
+localhost saja:
+
+```text
+http://127.0.0.1:47822/mcp
+```
+
+Itu URL lengkapnya: `http://` + `127.0.0.1` + port `47822` + path
+`/mcp`. IP doang (misalnya `192.168.x.x`) bukan alamat MCP dan tidak
+akan nyambung. Kalau port 47822 lagi dipakai aplikasi lain, Arusin
+Island pindah ke port bebas dan URL aslinya tampil di setting.
+
+Config siap tempel ke client MCP (juga ada tombol Salin Config dan
+Salin URL MCP di Setting > AI Agent):
+
+```json
+{
+  "mcpServers": {
+    "arusin-island": {
+      "url": "http://127.0.0.1:47822/mcp"
+    }
+  }
+}
+```
+
+Cek cepat: buka `http://127.0.0.1:47822/mcp` di browser, harus jawab
+JSON status. Client MCP POST JSON-RPC (`initialize`, `tools/list`,
+`tools/call`) ke URL yang sama. Tool: `arusin_drop_file`,
+`arusin_send_note`, `arusin_set_activity`, `arusin_clear_activity`.
+
+Client yang hanya bisa stdio tetap bisa pakai
+`Arusin-Island-Native.exe --mcp`. Server HTTP saja tanpa UI:
+`Arusin-Island-Native.exe --mcp-http`.

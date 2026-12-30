@@ -49,8 +49,9 @@ logo AIS; kode native-nya bukan kode original Arusin.
 - Transfer file dari HP lewat WiFi lokal (toggle di Setting > Shelf,
   server HTTP kecil bawaan Rust std, maks 200 MB, file masuk
   Downloads/ArusinIsland). Server hanya jalan kalau toggle nyala.
-- MCP bridge lokal (toggle di Setting > General, default mati):
-  status musik/pomodoro/todo/minum lewat HTTP JSON di port 47822.
+- MCP bridge lokal: server MCP Streamable HTTP di
+  `http://127.0.0.1:47822/mcp` (URL lengkap siap copy di Setting >
+  AI Agent, bukan IP mentah), plus stdio `--mcp` untuk client lama.
 - Sadar fullscreen: notch sembunyi saat aplikasi fullscreen
   (toggle di Setting > General).
 

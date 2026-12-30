@@ -168,6 +168,7 @@ struct AppVm {
     latest_release: Option<UpdateCheckResult>,
     pairing_key: Option<String>,
     phone_port: u16,
+    mcp_port: u16,
     addresses: Vec<String>,
     selected_ip: Option<String>,
     direct_ap: Option<DirectApInfo>,
@@ -1077,7 +1078,7 @@ impl AppRenderer {
         self.draw_text(pm, s, "AI Agent", x, y + 14.0, 260.0, 19.5, true, C_INK, Align::Left);
 
         let c1y = y + 42.0;
-        let c1h = 242.0;
+        let c1h = 282.0;
         self.fill_rounded(pm, s, x, c1y, w, c1h, 12.0, C_CARD);
         self.stroke_rounded(pm, s, x, c1y, w, c1h, 12.0, 1.0, C_BORDER);
 
@@ -1085,7 +1086,7 @@ impl AppRenderer {
         self.draw_text(
             pm,
             s,
-            if en { "Let Antigravity, Claude Code, or Cursor drop builds straight to your phone." } else { "Biarkan Antigravity, Claude Code, atau Cursor menaruh file hasil ke HP." },
+            if en { "Paste this config into your MCP client. Full URL, not a bare IP." } else { "Tempel config ini ke client MCP lu. URL lengkap, bukan IP mentah." },
             x + 18.0,
             c1y + 42.0,
             w - 180.0,
@@ -1114,12 +1115,13 @@ impl AppRenderer {
         let bh = 160.0;
         self.fill_rounded(pm, s, bx, by, bw, bh, 10.0, C_CODE_BG);
 
-        let lines: [(&str, bool); 8] = [
+        let mcp_url = crate::agent_bridge::mcp_http_url(vm.mcp_port);
+        let url_line = format!("      \"url\": \"{mcp_url}\"");
+        let lines: [(&str, bool); 7] = [
             ("{", false),
             ("  \"mcpServers\": {", false),
             ("    \"arusin-island\": {", true),
-            ("      \"command\": \"...\\\\Arusin Island.exe\",", true),
-            ("      \"args\": [\"--mcp\"]", true),
+            (url_line.as_str(), true),
             ("    }", false),
             ("  }", false),
             ("}", false),
@@ -1138,6 +1140,9 @@ impl AppRenderer {
                 Align::Left,
             );
         }
+
+        self.draw_chip_btn(pm, s, vm, bx, by + bh + 8.0, 150.0, 26.0, if en { "Copy MCP URL" } else { "Salin URL MCP" }, false, AppAction::CopyText(crate::agent_bridge::mcp_http_url(vm.mcp_port)), hits);
+        self.draw_text(pm, s, &crate::agent_bridge::mcp_http_url(vm.mcp_port), bx + 162.0, by + bh + 21.0, bw - 162.0, 11.6, true, C_INK, Align::Left);
 
         let c2y = c1y + c1h + 14.0;
         let c2h = 204.0;
@@ -1895,6 +1900,7 @@ mod host {
             latest_release: None,
             pairing_key: None,
             phone_port: app.phone_port.load(Ordering::SeqCst),
+            mcp_port: app.mcp_port.load(Ordering::SeqCst),
             addresses,
             selected_ip,
             direct_ap: crate::shared::current_direct_ap(&app),
@@ -2013,6 +2019,7 @@ mod host {
             let next_port = self.app.phone_port.load(Ordering::SeqCst);
             let port_changed = self.vm.phone_port != next_port;
             self.vm.phone_port = next_port;
+            self.vm.mcp_port = self.app.mcp_port.load(Ordering::SeqCst);
 
             if !matches!(self.vm.update_state, AppUpdateState::Checking | AppUpdateState::Downloading(_)) {
                 if let Some(info) = self.app.last_update.lock().unwrap().clone() {
@@ -2159,7 +2166,7 @@ mod host {
                     self.save_cfg();
                 }
                 AppAction::CopyMcpConfig => {
-                    clipboard_set_text(&crate::agent_bridge::mcp_config_snippet());
+                    clipboard_set_text(&crate::agent_bridge::mcp_http_config_snippet(self.vm.mcp_port));
                     self.toast(if en {
                         "MCP config copied to clipboard."
                     } else {
@@ -2759,6 +2766,7 @@ pub fn render_app_previews(out_dir: &std::path::Path) -> std::io::Result<()> {
         latest_release: None,
         pairing_key: Some("abc123".into()),
         phone_port: 51820,
+        mcp_port: 47822,
         addresses: vec!["192.168.137.1".into()],
         selected_ip: Some("192.168.137.1".into()),
         direct_ap: Some(DirectApInfo { ssid: "DIRECT-LL-ArusinIsland-8F2A".into(), password: "Arusin492018".into(), ip: "192.168.137.1".into() }),
