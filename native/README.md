@@ -37,11 +37,14 @@ Versi Tauri di folder induk tetap dipertahankan sebagai cadangan.
 
 ## Lirik word-by-word (TTML)
 
-Selain LRC online (LRCLIB/NetEase, per baris), Arusin Island
-mendukung TTML word-by-word seperti hasil web tool: timing
-`<span begin/end>` per kata dibaca dan sorotan karaoke di pill
-maupun panel mengikuti kata aktif. Enhanced LRC dengan tag
-`<mm:ss.xx>` per kata juga didukung.
+Urutan sumber lirik: file TTML lokal word-by-word dulu, lalu
+penyedia online word-by-word **Lastwave Lyrics**
+([clashgram.org](https://clashgram.org), gratis tanpa API key,
+katalognya sendiri), lalu NetEase YRC word-by-word. Kalau
+word-by-word tidak ketemu, fallback ke lirik biasa per baris
+LRCLIB/NetEase, jadi lirik tidak kosong. Timing per kata dibaca
+dan sorotan karaoke di pill maupun panel mengikuti kata aktif.
+Enhanced LRC dengan tag `<mm:ss.xx>` per kata juga didukung.
 
 Cara pakai file lokal: taruh file `.ttml` (atau `.lrc`) di
 `Documents\ArusinIsland\Lyrics` (atau `Music\ArusinIsland\Lyrics`,

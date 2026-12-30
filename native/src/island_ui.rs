@@ -4436,8 +4436,8 @@ impl IslandRenderer {
         let lyr_lbl_w = self.measure_text_w(if en { "Auto-Lyrics" } else { "Lirik Otomatis" }, lbl_sz * s, FontWeight::Medium, -0.01) / s;
         self.draw_text_tracked(
             pm, s,
-            "LRCLIB",
-            x + 12.0 + lyr_lbl_w, r3_cy, 80.0, 11.8, FontWeight::Regular, 0.0, C_MUTED, Align::Left,
+            "Lastwave wbw",
+            x + 12.0 + lyr_lbl_w, r3_cy, 110.0, 11.8, FontWeight::Regular, 0.0, C_MUTED, Align::Left,
         );
         self.draw_apple_switch_lg(pm, s, sw_x, r3_cy - 12.0, vm.config.auto_lyrics, Action::ToggleAutoLyrics, hits);
         ry += 34.0;

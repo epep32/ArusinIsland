@@ -499,6 +499,160 @@ fn score_lrclib_candidate(
     Some(score)
 }
 
+
+fn fmt_lrc_ts(ms: f64) -> String {
+    let total = (ms / 1000.0).max(0.0);
+    let m = (total / 60.0).floor() as u64;
+    let sec = total - (m as f64) * 60.0;
+    format!("{m:02}:{sec:06.3}")
+}
+
+/// Lastwave (clashgram.org) JSON -> enhanced LRC dengan tag <mm:ss.mmm>
+/// per kata, biar parser + sorotan karaoke yang sudah ada langsung jalan.
+/// Hanya diterima kalau syncType "word" dan mayoritas baris punya words[].
+fn lastwave_json_to_enhanced_lrc(val: &serde_json::Value) -> Option<String> {
+    if val.get("syncType").and_then(|v| v.as_str()) != Some("word") {
+        return None;
+    }
+    let lines = val.get("lines")?.as_array()?;
+    let mut out = String::new();
+    let mut word_lines = 0usize;
+    let mut total_lines = 0usize;
+    for line in lines {
+        let start = line.get("start").and_then(|v| v.as_f64())?;
+        let text = line.get("text").and_then(|v| v.as_str()).unwrap_or("").trim();
+        if text.is_empty() {
+            continue;
+        }
+        total_lines += 1;
+        let words = line.get("words").and_then(|v| v.as_array());
+        match words {
+            Some(words) if words.len() >= 2 => {
+                word_lines += 1;
+                out.push_str(&format!("[{}]", fmt_lrc_ts(start)));
+                for w in words {
+                    let ws = w.get("start").and_then(|v| v.as_f64()).unwrap_or(start);
+                    let wt = w.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                    let wt = wt.replace(['<', '>', '\n', '\r'], " ");
+                    if wt.trim().is_empty() {
+                        continue;
+                    }
+                    out.push_str(&format!("<{}>{}", fmt_lrc_ts(ws), wt));
+                }
+                out.push('\n');
+            }
+            _ => {
+                out.push_str(&format!("[{}]{}\n", fmt_lrc_ts(start), text.replace(['<', '>'], " ")));
+            }
+        }
+    }
+    if total_lines < 3 || word_lines * 2 < total_lines {
+        return None;
+    }
+    Some(out)
+}
+
+/// Penyedia utama online word-by-word: Lastwave Lyrics (clashgram.org),
+/// gratis tanpa API key, katalog sendiri, kredit di source + README.
+/// User-Agent aplikasi sudah mengidentifikasi Arusin Island.
+fn fetch_lastwave_candidate(
+    raw_query_full: &str,
+    track: &str,
+    artist: &str,
+    album: &str,
+    duration_sec: f64,
+) -> Option<LyricCandidate> {
+    use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+    if track.is_empty() || artist.is_empty() {
+        return None;
+    }
+    let mut url = format!(
+        "https://clashgram.org/v1/lyrics?title={}&artist={}",
+        utf8_percent_encode(track, NON_ALPHANUMERIC),
+        utf8_percent_encode(artist, NON_ALPHANUMERIC)
+    );
+    if !album.trim().is_empty() {
+        url.push_str(&format!("&album={}", utf8_percent_encode(album.trim(), NON_ALPHANUMERIC)));
+    }
+    if (15.0..=1800.0).contains(&duration_sec) {
+        url.push_str(&format!("&duration={:.1}", duration_sec));
+    }
+    let bytes = https_get_bytes(&url, 6_000, None).ok()?;
+    let val = serde_json::from_slice::<serde_json::Value>(&bytes).ok()?;
+    let lrc = lastwave_json_to_enhanced_lrc(&val)?;
+    let item_track = val.get("title").and_then(|v| v.as_str()).unwrap_or(track).to_string();
+    let item_artist = val.get("artist").and_then(|v| v.as_str()).unwrap_or(artist).to_string();
+    let item_album = val.get("album").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let item_dur = val.get("durationMs").and_then(|v| v.as_f64()).map(|ms| ms / 1000.0).unwrap_or(duration_sec);
+    // Skor dasar sama seperti kandidat lain (judul/artis/durasi), lalu
+    // bonus besar word-by-word supaya menang dari lirik per baris.
+    let score = score_lrclib_candidate(
+        raw_query_full, track, artist, album, duration_sec,
+        &item_track, &item_artist, &item_album, item_dur, &lrc, 0,
+    )? - 50.0;
+    Some(LyricCandidate {
+        source: "Lastwave (clashgram.org)".into(),
+        track_name: item_track,
+        artist_name: item_artist,
+        album_name: item_album,
+        duration: item_dur,
+        lrc,
+        score,
+    })
+}
+
+/// NetEase YRC word-by-word: "[startMs,durMs](wordStartMs,wordDurMs,0)kata..."
+/// -> enhanced LRC. Baris JSON kredit {"t":...} dibuang.
+fn yrc_to_enhanced_lrc(yrc: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut word_lines = 0usize;
+    for raw in yrc.lines() {
+        let raw = raw.trim();
+        if !raw.starts_with('[') {
+            continue;
+        }
+        let Some(close) = raw.find(']') else { continue };
+        let head = &raw[1..close];
+        let Some((start_s, _dur_s)) = head.split_once(',') else { continue };
+        let Ok(start_ms) = start_s.trim().parse::<f64>() else { continue };
+        let rest = &raw[close + 1..];
+        let mut line = format!("[{}]", fmt_lrc_ts(start_ms));
+        let mut words = 0usize;
+        let mut tail = rest;
+        while let Some(open) = tail.find('(') {
+            let Some(close_p) = tail[open..].find(')') else { break };
+            let inner = &tail[open + 1..open + close_p];
+            let mut parts = inner.split(',');
+            let (Some(ws), Some(_wd)) = (parts.next(), parts.next()) else { break };
+            let Ok(ws_ms) = ws.trim().parse::<f64>() else { break };
+            let after = &tail[open + close_p + 1..];
+            let next = after.find('(').unwrap_or(after.len());
+            let text = after[..next].replace(['<', '>', '\n', '\r'], " ");
+            if !text.trim().is_empty() {
+                line.push_str(&format!("<{}>{}", fmt_lrc_ts(ws_ms), text));
+                words += 1;
+            }
+            tail = &after[next..];
+            if tail.is_empty() {
+                break;
+            }
+        }
+        if words >= 2 {
+            word_lines += 1;
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    if word_lines < 3 {
+        return None;
+    }
+    Some(out)
+}
+
+fn candidate_has_word_timing(c: &LyricCandidate) -> bool {
+    crate::state::parse_lyrics(&c.lrc).iter().any(|l| l.words.len() >= 2)
+}
+
 fn fetch_lrclib_exact_candidate(
     raw_query_full: &str,
     track: &str,
@@ -650,12 +804,20 @@ fn fetch_netease_candidates(
         let Ok(lval) = serde_json::from_slice::<serde_json::Value>(&lbytes) else {
             continue;
         };
-        let Some(lrc) = lval
+        let plain_lrc = lval
             .get("lrc")
             .and_then(|l| l.get("lyric"))
+            .and_then(|s| s.as_str());
+        // YRC word-by-word menang dari LRC per baris dalam respons yang sama.
+        let yrc_lrc = lval
+            .get("yrc")
+            .and_then(|l| l.get("lyric"))
             .and_then(|s| s.as_str())
-        else {
-            continue;
+            .and_then(yrc_to_enhanced_lrc);
+        let (lrc_owned, is_word) = match (yrc_lrc, plain_lrc) {
+            (Some(y), _) => (y, true),
+            (None, Some(l)) => (l.to_string(), false),
+            (None, None) => continue,
         };
         if let Some(score) = score_lrclib_candidate(
             raw_query_full,
@@ -667,17 +829,18 @@ fn fetch_netease_candidates(
             &s_artist,
             &s_album,
             s_dur,
-            lrc,
+            &lrc_owned,
             idx,
         ) {
             out.push(LyricCandidate {
-                source: "NetEase".into(),
+                source: if is_word { "NetEase YRC".into() } else { "NetEase".into() },
                 track_name: s_name,
                 artist_name: s_artist,
                 album_name: s_album,
                 duration: s_dur,
-                lrc: lrc.to_string(),
-                score: score + 0.5,
+                lrc: lrc_owned,
+                // Bonus word-by-word, tapi di bawah Lastwave (-50).
+                score: if is_word { score - 20.0 } else { score + 0.5 },
             });
         }
     }
@@ -792,6 +955,19 @@ pub fn fetch_auto_lyrics_candidates(
         (clean_title.clone(), clean_artist.clone())
     };
 
+    // 0. Penyedia online word-by-word dulu (Lastwave/clashgram.org).
+    // Kalau tidak ketemu / bukan word, lanjut fallback biasa di bawah,
+    // jadi lirik tidak kosong hanya karena wbw tidak ada.
+    if let Some(c) = fetch_lastwave_candidate(&raw_full, &eff_title, &eff_artist, clean_album, duration_sec) {
+        candidates.push(c);
+    } else if (eff_title != raw_title || eff_artist != raw_artist)
+        && !raw_title.is_empty() && !raw_artist.is_empty()
+    {
+        if let Some(c) = fetch_lastwave_candidate(&raw_full, raw_title, raw_artist, clean_album, duration_sec) {
+            candidates.push(c);
+        }
+    }
+
     // 1. Try LRCLIB exact lookup with RAW Spotify/player title + album_name + duration FIRST
     if !raw_artist.is_empty() && !raw_title.is_empty() {
         if let Some(c) = fetch_lrclib_exact_candidate(&raw_full, raw_title, raw_artist, clean_album, duration_sec) {
@@ -888,7 +1064,9 @@ pub fn fetch_auto_lyrics_candidates(
         && candidates.first().is_some_and(|c| {
             lyric_max_raw_timestamp(&c.lrc).is_some_and(|t| t > duration_sec + 0.5)
         });
-    let need_netease = timing_clusters.len() < 3
+    let has_word = candidates.iter().any(candidate_has_word_timing);
+    let need_netease = !has_word
+        || timing_clusters.len() < 3
         || best_over_dur
         || candidates.first().is_some_and(|c| c.score > 2.0)
         || !raw_full.is_ascii();
@@ -1880,6 +2058,49 @@ mod tests {
         let ranked = apply_cross_source_consensus_and_dedup(&mut cands);
         assert_eq!(ranked.len(), 2, "near-identical MV and studio pairs must collapse into 2 distinct timing clusters");
         assert!(ranked[0].lrc.contains("02:58.1"), "studio consensus candidate must rank #1");
+    }
+
+    #[test]
+    fn lastwave_word_json_becomes_enhanced_lrc_with_word_timing() {
+        let val = serde_json::json!({
+            "title": "Cincin", "artist": "Hindia", "syncType": "word",
+            "lines": [
+                {"start": 27453, "end": 29021, "text": "Kau bermasalah jiwa",
+                 "words": [{"text": "Kau ", "start": 27453}, {"text": "bermasalah ", "start": 27657}, {"text": "jiwa", "start": 28432}]},
+                {"start": 29021, "end": 30517, "text": "Aku pun rada gila",
+                 "words": [{"text": "Aku ", "start": 29021}, {"text": "pun ", "start": 29400}, {"text": "rada ", "start": 29600}, {"text": "gila", "start": 29948}]},
+                {"start": 30517, "end": 33533, "text": "Jodoh akal-akalan neraka",
+                 "words": [{"text": "Jodoh ", "start": 30517}, {"text": "akal-akalan ", "start": 30950}, {"text": "neraka", "start": 32000}]}
+            ]
+        });
+        let lrc = lastwave_json_to_enhanced_lrc(&val).expect("word json converts");
+        let parsed = crate::state::parse_lyrics(&lrc);
+        assert_eq!(parsed.len(), 3);
+        assert_eq!(parsed[0].text, "Kau bermasalah jiwa");
+        assert_eq!(parsed[0].words.len(), 3);
+        assert!((parsed[0].words[1].seconds - 27.657).abs() < 0.001);
+        // syncType line ditolak: bukan wbw, fallback biasa yang jalan.
+        let line_only = serde_json::json!({"syncType": "line", "lines": []});
+        assert!(lastwave_json_to_enhanced_lrc(&line_only).is_none());
+    }
+
+    #[test]
+    fn netease_yrc_becomes_enhanced_lrc_with_word_timing() {
+        let yrc = "{\"t\":0,\"c\":[{\"tx\":\"credit\"}]}\n[27453,1568](27453,204,0)Kau (27657,775,0)bermasalah (28432,589,0)jiwa\n[29021,1496](29021,378,0)Aku (29400,200,0)pun (29600,348,0)rada (29948,569,0)gila\n[30517,3016](30517,433,0)Jodoh (30950,1050,0)akal-akalan (32000,1533,0)neraka\n";
+        let lrc = yrc_to_enhanced_lrc(yrc).expect("yrc converts");
+        let parsed = crate::state::parse_lyrics(&lrc);
+        assert_eq!(parsed.len(), 3);
+        assert_eq!(parsed[1].words.len(), 4);
+        assert!((parsed[1].words[3].seconds - 29.948).abs() < 0.001);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires internet access to clashgram.org"]
+    fn live_lastwave_word_by_word_for_indonesian_track() {
+        let c = fetch_lastwave_candidate("Cincin Hindia", "Cincin", "Hindia", "", 266.0)
+            .expect("Lastwave should return word lyrics for Cincin - Hindia");
+        assert!(candidate_has_word_timing(&c));
     }
 
     #[cfg(windows)]
