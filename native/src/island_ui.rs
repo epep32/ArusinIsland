@@ -481,12 +481,15 @@ impl IslandViewModel {
     pub fn expanded_size(&self) -> (f32, f32, f32) {
         match self.active_tab {
             Tab::Music => {
+                // +34 untuk baris header (logo/tab/tanggal/baterai) di
+                // atas panel musik luna, supaya scrub + kontrol
+                // prev/play/next tidak jatuh di bawah tepi panel.
                 if !self.lyrics.is_empty() && self.config.lyrics_translate {
-                    (418.0, 268.0, 42.0)
+                    (418.0, 302.0, 42.0)
                 } else if !self.lyrics.is_empty() {
-                    (408.0, 248.0, 42.0)
+                    (408.0, 282.0, 42.0)
                 } else {
-                    (408.0, 232.0, 42.0)
+                    (408.0, 266.0, 42.0)
                 }
             }
             Tab::Notifications => (492.0, 326.0, 36.0),
@@ -2652,7 +2655,13 @@ impl IslandRenderer {
             let max_bw = (w - 36.0).max(160.0);
             let bw = (msg.len() as f32 * 6.2 + 24.0).clamp(160.0, max_bw);
             let bx = x + (w - bw) * 0.5;
-            let by = y + h - 38.0;
+            // Di tab musik notice jangan di bawah tengah: di situ
+            // tombol prev/play/next. Taruh di bawah header saja.
+            let by = if vm.active_tab == Tab::Music {
+                y + 38.0
+            } else {
+                y + h - 38.0
+            };
             self.fill_rounded(pm, s, bx, by, bw, 26.0, 13.0, (28, 28, 32, 248));
             self.stroke_rounded(pm, s, bx + 0.5, by + 0.5, bw - 1.0, 25.0, 12.5, (255, 255, 255, 32), 0.9);
             self.draw_text_tracked(pm, s, msg, bx + 10.0, by + 13.0, bw - 20.0, 11.0, FontWeight::Medium, 0.0, C_PURE_WHITE, Align::Center);
@@ -3388,6 +3397,9 @@ impl IslandRenderer {
             self.draw_text_tracked(pm, s, &vm.clock_text, x + 42.0, hy + 10.0, 82.0, 11.4, FontWeight::Medium, 0.0, C_SECONDARY, Align::Left);
         }
         let y = y + 34.0;
+        // Sisa tinggi di bawah header; semua posisi scrub/kontrol
+        // dihitung dari h ini, bukan tinggi panel penuh.
+        let h = h - 34.0;
         let pad = 22.0;
         let ix = x + pad;
         let iw = w - pad * 2.0;
