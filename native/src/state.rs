@@ -945,6 +945,18 @@ mod tests {
     }
 
     #[test]
+    fn parses_malformed_word_by_word_without_panic() {
+        // Data wbw rusak dari penyedia/file lokal tidak boleh panic:
+        // timing mundur, tag kosong, span tanpa tutup, unicode.
+        let lrc = "[00:10.00]<00:10.00>halo <00:09.00>dunia <99:99.99>\u{1f600}\n[00:05.00]<00:05.00>awal <00:05.50>lagi\n[bad]<x>y\n";
+        let lines = parse_lyrics(lrc);
+        assert!(!lines.is_empty());
+        let ttml = "<tt><body><div><p begin=\"00:00:01.000\"><span begin=\"00:00:01.000\">satu <span begin=\"00:00:02.000\">dua</p><p begin=\"x\">rusak</p><p";
+        let lines = parse_lyrics(ttml);
+        assert!(lines.iter().all(|l| l.seconds.is_finite()));
+    }
+
+    #[test]
     fn parses_ics_event_utc_shift() {
         let ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Kuliah\\, Pagi\r\nDTSTART:20261222T013000Z\r\nEND:VEVENT\r\nEND:VCALENDAR";
         let events = parse_ics(ics, 7);

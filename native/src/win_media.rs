@@ -739,14 +739,26 @@ mod imp {
             let (tx, rx) = mpsc::sync_channel::<PollJob>(2);
             let _ = std::thread::Builder::new()
                 .name("media".into())
-                .stack_size(512 * 1024)
+                .stack_size(2 * 1024 * 1024)
                 .spawn(move || {
                     unsafe {
                         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
                     }
                     let mut state = WorkerState::new();
                     while let Ok(job) = rx.recv() {
-                        let snap = state.query(job.include_base64, job.cached_thumb_sig);
+                        // Panic SMTC/cover tidak boleh mematikan worker
+                        // (dulu panic=abort: setel musik = aplikasi close).
+                        let snap = match std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| {
+                                state.query(job.include_base64, job.cached_thumb_sig)
+                            }),
+                        ) {
+                            Ok(snap) => snap,
+                            Err(_) => {
+                                state = WorkerState::new();
+                                MediaSnapshot::default()
+                            }
+                        };
                         (job.reply)(snap);
                     }
                     state.detach_manager();

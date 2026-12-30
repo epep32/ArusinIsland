@@ -6098,9 +6098,25 @@ fn rounded_rect_path(x: f32, y: f32, w: f32, h: f32, r_top: f32, r_bot: f32) -> 
 }
 
 pub fn decode_album_cover(raw: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let img = image::load_from_memory(raw).ok()?;
-    let small = img.resize_to_fill(96, 96, image::imageops::FilterType::Triangle).to_rgba8();
-    Some((small.width(), small.height(), small.into_raw()))
+    // Cover dari SMTC tidak dipercaya: batasi dimensi/alokasi decode
+    // dan tangkap panic decoder supaya setel musik tidak crash.
+    if raw.is_empty() || raw.len() > 2 * 1024 * 1024 {
+        return None;
+    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(raw));
+        reader.set_format(image::guess_format(raw).ok()?);
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(4096);
+        limits.max_image_height = Some(4096);
+        limits.max_alloc = Some(64 * 1024 * 1024);
+        reader.limits(limits);
+        let img = reader.decode().ok()?;
+        let small = img.resize_to_fill(96, 96, image::imageops::FilterType::Triangle).to_rgba8();
+        Some((small.width(), small.height(), small.into_raw()))
+    }))
+    .ok()
+    .flatten()
 }
 
 #[inline(always)]

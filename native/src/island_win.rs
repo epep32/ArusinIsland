@@ -968,7 +968,10 @@ mod imp {
             let tx = self.bg_tx.clone();
             let hwnd_raw = self.hwnd as usize;
             std::thread::spawn(move || {
-                let cands = fetch_auto_lyrics_candidates(&title, &artist, &album, fetch_dur);
+                let cands = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    fetch_auto_lyrics_candidates(&title, &artist, &album, fetch_dur)
+                }))
+                .unwrap_or_default();
                 let _ = tx.send(BgEvent::Lyrics(track_key, cands, fetch_dur));
                 unsafe { PostMessageW(hwnd_raw as HWND, WM_BG_EVENT, 0, 0) };
             });
@@ -990,7 +993,10 @@ mod imp {
             let tx = self.bg_tx.clone();
             let hwnd_raw = self.hwnd as usize;
             std::thread::spawn(move || {
-                let trs = translate_lrc_lines(&lines, &target_lang, Some(&cache_dir), &cache_key);
+                let trs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    translate_lrc_lines(&lines, &target_lang, Some(&cache_dir), &cache_key)
+                }))
+                .unwrap_or_default();
                 let _ = tx.send(BgEvent::LyricTranslations(track_key, cand_idx, trs));
                 unsafe { PostMessageW(hwnd_raw as HWND, WM_BG_EVENT, 0, 0) };
             });
@@ -1079,7 +1085,7 @@ mod imp {
             let hwnd_raw = self.hwnd as usize;
             let _ = std::thread::Builder::new()
                 .name("upd-auto".into())
-                .stack_size(512 * 1024)
+                .stack_size(2 * 1024 * 1024)
                 .spawn(move || {
                     let res = check_latest_release(&repo);
                     let _ = tx.send(BgEvent::AutoUpdateChecked(res));
