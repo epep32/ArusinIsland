@@ -1633,24 +1633,24 @@ mod tests {
 
     #[test]
     fn trusted_github_hosts_validated() {
-        assert!(is_trusted_github_url("https://github.com/fibzzyy/luna-land/releases/download/v0.3.0/Arusin-Island-Native.exe"));
+        assert!(is_trusted_github_url("https://github.com/epep32/ArusinIsland/releases/download/native-v0.1.0-18/Arusin-Island-Native.exe"));
         assert!(is_trusted_github_url("https://objects.githubusercontent.com/some/asset"));
-        assert!(!is_trusted_github_url("https://arusin.web.id/api/download?type=portable"));
-        assert!(!is_trusted_github_url("http://github.com/fibzzyy/x"));
+        assert!(!is_trusted_github_url("https://example.com/api/download?type=portable"));
+        assert!(!is_trusted_github_url("http://github.com/epep32/x"));
         assert!(!is_trusted_github_url("https://evil.example.com/github.com/x.exe"));
     }
 
     #[test]
     fn redirect_location_tag_parsing_works() {
         assert_eq!(
-            parse_tag_from_redirect_location("https://github.com/fibzzyy/luna-land/releases/tag/v0.3.0"),
+            parse_tag_from_redirect_location("https://github.com/epep32/ArusinIsland/releases/tag/v0.3.0"),
             Some("0.3.0".to_string())
         );
         assert_eq!(
-            parse_tag_from_redirect_location("https://github.com/fibzzyy/luna-land/releases/tag/0.3.1?foo=1"),
+            parse_tag_from_redirect_location("https://github.com/epep32/ArusinIsland/releases/tag/0.3.1?foo=1"),
             Some("0.3.1".to_string())
         );
-        assert_eq!(parse_tag_from_redirect_location("https://github.com/fibzzyy/luna-land"), None);
+        assert_eq!(parse_tag_from_redirect_location("https://github.com/epep32/ArusinIsland"), None);
     }
 
     #[test]

@@ -3390,15 +3390,15 @@ mod imp {
                     self.ensure_anim_timer(true);
                 }
                 Action::OpenGithub => {
-                    let _ = shell_open("https://github.com/fibzzyy/luna-land");
+                    let _ = shell_open("https://github.com/epep32/ArusinIsland");
                     return;
                 }
                 Action::OpenGithubIssues => {
-                    let _ = shell_open("https://github.com/fibzzyy/luna-land/issues");
+                    let _ = shell_open("https://github.com/epep32/ArusinIsland/issues");
                     return;
                 }
                 Action::OpenSupport => {
-                    let _ = shell_open("https://sociabuzz.com/aezrayt/tribe");
+                    let _ = shell_open("https://aruss.my.id");
                     return;
                 }
                 Action::StartTour => {
@@ -3548,7 +3548,7 @@ mod imp {
                 AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
                 add(6, if en { "Check for Updates…" } else { "Cek Update…" }, false);
                 add(12, if en { "Island Tour" } else { "Panduan Island" }, false);
-                add(11, if en { "Support Developer (Trakteer)" } else { "Trakteer Developer" }, false);
+                add(11, if en { "Arusin Website" } else { "Website Arusin" }, false);
                 AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
                 add(7, if en { "Quit Arusin Island" } else { "Keluar Arusin Island" }, false);
 
@@ -4514,12 +4514,12 @@ pub fn render_preview_suite(out_dir: &std::path::Path) -> std::io::Result<()> {
         current_version: "0.2.0".into(),
         latest_version: "0.3.0".into(),
         update_available: true,
-        release_url: "https://github.com/fibzzyy/luna-land/releases/tag/v0.3.0".into(),
-        asset_url: Some("https://github.com/fibzzyy/luna-land/releases/download/v0.3.0/Arusin-Island-x64.exe".into()),
+        release_url: "https://github.com/epep32/ArusinIsland/releases/tag/native-v0.1.0-18".into(),
+        asset_url: Some("https://github.com/epep32/ArusinIsland/releases/download/native-v0.1.0-18/Arusin-Island-Native.exe".into()),
         asset_name: Some("Arusin-Island-x64.exe".into()),
         asset_size: 3_400_000,
         notes: "144 Hz Apple Dynamic Island".into(),
-        repo: "fibzzyy/luna-land".into(),
+        repo: "epep32/ArusinIsland".into(),
     });
     save_shot(&mut renderer, &vm, &mut hits, "06-expanded-settings-update.png")?;
 

@@ -300,7 +300,7 @@ impl AppRenderer {
         self.draw_text(
             pm,
             s,
-            if en { "Support" } else { "Trakteer" },
+            if en { "Arusin Website" } else { "Website Arusin" },
             ix + 37.0,
             sup_y + sup_h * 0.5,
             iw - 48.0,
@@ -1247,16 +1247,16 @@ impl AppRenderer {
         self.fill_rounded(pm, s, x, c2y, w, c2h, 12.0, C_CARD);
         self.stroke_rounded(pm, s, x, c2y, w, c2h, 12.0, 1.0, C_BORDER);
 
-        self.draw_text(pm, s, if en { "Upstream: luna-land (MIT)" } else { "Upstream: luna-land (MIT)" }, x + 18.0, c2y + 19.0, 280.0, 12.8, true, C_INK, Align::Left);
-        self.draw_text(pm, s, "github.com/fibzzyy/luna-land", x + 18.0, c2y + 36.0, 300.0, 11.2, false, C_MUTED, Align::Left);
+        self.draw_text(pm, s, if en { "Arusin Island on GitHub" } else { "Arusin Island di GitHub" }, x + 18.0, c2y + 19.0, 280.0, 12.8, true, C_INK, Align::Left);
+        self.draw_text(pm, s, "github.com/epep32/ArusinIsland", x + 18.0, c2y + 36.0, 300.0, 11.2, false, C_MUTED, Align::Left);
         self.draw_secondary_btn(pm, s, vm, x + w - 186.0, c2y + 11.0, 82.0, 32.0, if en { "Star" } else { "Beri Star" }, false, AppAction::OpenGithubUrl, hits);
         self.draw_secondary_btn(pm, s, vm, x + w - 98.0, c2y + 11.0, 80.0, 32.0, if en { "Report" } else { "Lapor Bug" }, false, AppAction::OpenGithubIssuesUrl, hits);
 
         let r1y = c2y + row_h;
         self.fill_rect(pm, s, x + 18.0, r1y, w - 36.0, 1.0, C_DIVIDER);
-        self.draw_text(pm, s, if en { "Support Developer" } else { "Trakteer Developer" }, x + 18.0, r1y + 19.0, 300.0, 12.8, true, C_INK, Align::Left);
-        self.draw_text(pm, s, "sociabuzz.com/aezrayt/tribe", x + 18.0, r1y + 36.0, 300.0, 11.2, false, C_MUTED, Align::Left);
-        self.draw_secondary_btn(pm, s, vm, x + w - 116.0, r1y + 11.0, 98.0, 32.0, if en { "Support" } else { "Trakteer" }, false, AppAction::OpenSupportUrl, hits);
+        self.draw_text(pm, s, if en { "Arusin Website" } else { "Website Arusin" }, x + 18.0, r1y + 19.0, 300.0, 12.8, true, C_INK, Align::Left);
+        self.draw_text(pm, s, "aruss.my.id", x + 18.0, r1y + 36.0, 300.0, 11.2, false, C_MUTED, Align::Left);
+        self.draw_secondary_btn(pm, s, vm, x + w - 116.0, r1y + 11.0, 98.0, 32.0, if en { "Open" } else { "Buka" }, false, AppAction::OpenSupportUrl, hits);
 
         let r2y = r1y + row_h;
         self.fill_rect(pm, s, x + 18.0, r2y, w - 36.0, 1.0, C_DIVIDER);
@@ -2439,13 +2439,13 @@ mod host {
                     }
                 }
                 AppAction::OpenGithubUrl => {
-                    let _ = shell_open("https://github.com/fibzzyy/luna-land");
+                    let _ = shell_open("https://github.com/epep32/ArusinIsland");
                 }
                 AppAction::OpenGithubIssuesUrl => {
                     let _ = shell_open("https://github.com/epep32/ArusinIsland/issues");
                 }
                 AppAction::OpenSupportUrl => {
-                    let _ = shell_open("https://sociabuzz.com/aezrayt/tribe");
+                    let _ = shell_open("https://aruss.my.id");
                 }
                 AppAction::ImportJson => {
                     let picked = pick_open_files(self.hwnd, "Import Arusin Island JSON", &[("JSON (*.json)", "*.json")], false);
@@ -2783,7 +2783,7 @@ pub fn render_app_previews(out_dir: &std::path::Path) -> std::io::Result<()> {
         notes: vec![
             ("n1".into(), true, "Halo dari iPhone!".into()),
             ("n2".into(), false, "Masuk bro, lanjut kirim file.".into()),
-            ("n3".into(), true, "https://fib.web.id/arusinland".into()),
+            ("n3".into(), true, "https://aruss.my.id".into()),
         ],
         note_draft: String::new(),
         note_focused: false,

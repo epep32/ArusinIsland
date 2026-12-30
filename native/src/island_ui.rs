@@ -4517,7 +4517,7 @@ impl IslandRenderer {
             ("GitHub", Action::OpenGithub),
             (if en { "Import" } else { "Impor" }, Action::ImportJson),
             (if en { "Export" } else { "Ekspor" }, Action::ExportJson),
-            (if en { "Support" } else { "Trakteer" }, Action::OpenSupport),
+            (if en { "Website" } else { "Website" }, Action::OpenSupport),
         ];
         for (idx, (lbl, act)) in links.into_iter().enumerate() {
             if idx > 0 {
