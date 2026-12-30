@@ -649,7 +649,40 @@ impl IslandViewModel {
             .unwrap_or_else(|| (start + 4.2).max(self.media.duration.min(start + 6.0)));
         let dur = (end - start).clamp(0.75, 12.0);
         let sweep_dur = (dur * 0.88).clamp(0.65, 9.5);
-        let prog = ((t - start) / sweep_dur).clamp(0.0, 1.0) as f32;
+        let mut prog = ((t - start) / sweep_dur).clamp(0.0, 1.0) as f32;
+        // Word-by-word (TTML/enhanced LRC): sorotan karaoke mengikuti
+        // kata aktif dari timing span, bukan sweep rata per baris.
+        let words = &self.lyrics[i].words;
+        if words.len() >= 2 {
+            let total_chars: f64 = words.iter().map(|w| w.text.chars().count() as f64 + 1.0).sum();
+            if total_chars > 0.0 {
+                let mut sung = 0.0f64;
+                for (wi, word) in words.iter().enumerate() {
+                    let wlen = word.text.chars().count() as f64 + 1.0;
+                    if t >= word.seconds {
+                        let w_end = if word.end > word.seconds {
+                            word.end
+                        } else if wi + 1 < words.len() {
+                            words[wi + 1].seconds
+                        } else {
+                            end
+                        };
+                        let intra = if w_end > word.seconds {
+                            ((t - word.seconds) / (w_end - word.seconds)).clamp(0.0, 1.0)
+                        } else {
+                            1.0
+                        };
+                        sung += wlen * intra;
+                        if intra < 1.0 {
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                prog = (sung / total_chars).clamp(0.0, 1.0) as f32;
+            }
+        }
         Some((i, self.lyrics[i].text.as_str(), prog))
     }
 
@@ -6359,10 +6392,10 @@ mod tests {
         vm.media.position = 98.4;
         vm.media.duration = 307.0;
         vm.lyrics = vec![
-            LyricLine { seconds: 90.0, text: "Round your city, round the clock".into() },
-            LyricLine { seconds: 96.0, text: "Everybody needs you right here tonight".into() },
-            LyricLine { seconds: 102.0, text: "No, you can't make everybody equal".into() },
-            LyricLine { seconds: 107.0, text: "Although you got beaucoup family".into() },
+            LyricLine { seconds: 90.0, text: "Round your city, round the clock".into(), words: Vec::new() },
+            LyricLine { seconds: 96.0, text: "Everybody needs you right here tonight".into(), words: Vec::new() },
+            LyricLine { seconds: 102.0, text: "No, you can't make everybody equal".into(), words: Vec::new() },
+            LyricLine { seconds: 107.0, text: "Although you got beaucoup family".into(), words: Vec::new() },
         ];
         vm.lyric_active_idx = Some(1);
         vm.lyric_prev_idx = Some(0);

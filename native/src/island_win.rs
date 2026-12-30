@@ -78,7 +78,7 @@ mod imp {
     };
     use crate::state::{
         LyricSyncStore, UiConfig, format_idle_clock_label, is_active_download_file, now_unix_epoch,
-        parse_lrc,
+        parse_lyrics,
     };
     use crate::updater::{
         LyricCandidate, UpdateCheckResult, check_latest_release, download_and_install_update,
@@ -973,7 +973,7 @@ mod imp {
             let safe_idx = idx.min(self.vm.lyric_candidates.len() - 1);
             self.vm.lyric_candidate_idx = safe_idx;
             let raw = self.vm.lyric_candidates[safe_idx].lrc.clone();
-            self.vm.lyrics = parse_lrc(&raw);
+            self.vm.lyrics = parse_lyrics(&raw);
             self.vm.lyric_translations.clear();
             self.vm.lyric_active_idx = None;
             self.vm.lyric_prev_idx = None;
@@ -2914,14 +2914,14 @@ mod imp {
                     self.dialog_open = true;
                     let picked = pick_open_files(
                         self.hwnd,
-                        if en { "Select Synced Lyrics (.LRC)" } else { "Pilih File Lirik (.LRC)" },
-                        &[("Lyrics (*.lrc;*.txt)", "*.lrc;*.txt")],
+                        if en { "Select Synced Lyrics (.LRC / .TTML)" } else { "Pilih File Lirik (.LRC / .TTML)" },
+                        &[("Lyrics (*.lrc;*.ttml;*.txt)", "*.lrc;*.ttml;*.txt")],
                         false,
                     );
                     self.dialog_open = false;
                     if let Some(path) = picked.first() {
                         if let Ok(raw) = std::fs::read_to_string(path) {
-                            self.vm.lyrics = parse_lrc(&raw);
+                            self.vm.lyrics = parse_lyrics(&raw);
                             self.vm.lyric_offset = 0.0;
                             if self.vm.lyrics.is_empty() {
                                 self.show_notice(if en {
@@ -4408,9 +4408,9 @@ pub fn render_preview_suite(out_dir: &std::path::Path) -> std::io::Result<()> {
         ..Default::default()
     };
     vm.lyrics = vec![
-        crate::state::LyricLine { seconds: 90.0, text: "Round your city, round the clock".into() },
-        crate::state::LyricLine { seconds: 96.0, text: "Everybody needs you right here now".into() },
-        crate::state::LyricLine { seconds: 102.0, text: "No, you can't make everybody equal".into() },
+        crate::state::LyricLine { seconds: 90.0, text: "Round your city, round the clock".into(), words: Vec::new() },
+        crate::state::LyricLine { seconds: 96.0, text: "Everybody needs you right here now".into(), words: Vec::new() },
+        crate::state::LyricLine { seconds: 102.0, text: "No, you can't make everybody equal".into(), words: Vec::new() },
     ];
     vm.lyric_active_idx = Some(1);
     vm.lyric_prev_idx = Some(0);
@@ -4427,9 +4427,9 @@ pub fn render_preview_suite(out_dir: &std::path::Path) -> std::io::Result<()> {
 
     let saved_lyrics = vm.lyrics.clone();
     vm.lyrics = vec![
-        crate::state::LyricLine { seconds: 90.0, text: "一群嗜血的蚂蚁被腐肉所吸引".into() },
-        crate::state::LyricLine { seconds: 96.0, text: "为你弹奏肖邦的夜曲".into() },
-        crate::state::LyricLine { seconds: 102.0, text: "纪念我死去的爱情".into() },
+        crate::state::LyricLine { seconds: 90.0, text: "一群嗜血的蚂蚁被腐肉所吸引".into(), words: Vec::new() },
+        crate::state::LyricLine { seconds: 96.0, text: "为你弹奏肖邦的夜曲".into(), words: Vec::new() },
+        crate::state::LyricLine { seconds: 102.0, text: "纪念我死去的爱情".into(), words: Vec::new() },
     ];
     vm.lyric_pill_w = renderer.measure_lyric_pill_w("为你弹奏肖邦的夜曲", 2.0);
     let (cw_m, ch_m) = vm.compact_base_size();
@@ -4642,9 +4642,9 @@ pub fn render_preview_suite(out_dir: &std::path::Path) -> std::io::Result<()> {
     vm.media.duration = 307.0;
     vm.media.position = 91.2;
     vm.lyrics = vec![
-        crate::state::LyricLine { seconds: 86.0, text: "New beginnings, ahh".into() },
-        crate::state::LyricLine { seconds: 90.0, text: "Round your city, round the clock".into() },
-        crate::state::LyricLine { seconds: 95.0, text: "Everybody needs you".into() },
+        crate::state::LyricLine { seconds: 86.0, text: "New beginnings, ahh".into(), words: Vec::new() },
+        crate::state::LyricLine { seconds: 90.0, text: "Round your city, round the clock".into(), words: Vec::new() },
+        crate::state::LyricLine { seconds: 95.0, text: "Everybody needs you".into(), words: Vec::new() },
     ];
     vm.lyric_translations = vec![
         "Awal yang baru, ahh".into(),

@@ -684,6 +684,74 @@ fn fetch_netease_candidates(
     out
 }
 
+
+/// Lirik lokal word-by-word dari web tool: file .ttml/.lrc di folder
+/// lirik Arusin dicari duluan sebelum online, nama file mengandung
+/// judul lagu (dan artis kalau ada). Folder:
+/// Documents\ArusinIsland\Lyrics, Music\ArusinIsland\Lyrics,
+/// Downloads\ArusinIsland.
+fn find_local_lyric_candidates(title: &str, artist: &str) -> Vec<LyricCandidate> {
+    fn norm(s: &str) -> String {
+        s.to_lowercase()
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+    let want_title = norm(title);
+    let want_artist = norm(artist);
+    if want_title.is_empty() {
+        return Vec::new();
+    }
+    let Some(profile) = std::env::var_os("USERPROFILE") else {
+        return Vec::new();
+    };
+    let profile = std::path::PathBuf::from(profile);
+    let dirs = [
+        profile.join("Documents").join("ArusinIsland").join("Lyrics"),
+        profile.join("Music").join("ArusinIsland").join("Lyrics"),
+        profile.join("Downloads").join("ArusinIsland"),
+    ];
+    let mut out = Vec::new();
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if ext != "ttml" && ext != "lrc" {
+                continue;
+            }
+            let stem = norm(path.file_stem().and_then(|s| s.to_str()).unwrap_or(""));
+            if !stem.contains(&want_title) {
+                continue;
+            }
+            if !want_artist.is_empty() && !stem.contains(&want_artist) && !stem.contains(&want_title) {
+                continue;
+            }
+            let Ok(raw) = std::fs::read_to_string(&path) else { continue };
+            if crate::state::parse_lyrics(&raw).is_empty() {
+                continue;
+            }
+            out.push(LyricCandidate {
+                source: if ext == "ttml" { "TTML lokal".into() } else { "LRC lokal".into() },
+                track_name: title.into(),
+                artist_name: artist.into(),
+                album_name: String::new(),
+                duration: 0.0,
+                lrc: raw,
+                score: 1000.0,
+            });
+        }
+    }
+    out
+}
+
 pub fn fetch_auto_lyrics_candidates(
     title: &str,
     artist: &str,
@@ -701,6 +769,11 @@ pub fn fetch_auto_lyrics_candidates(
     }
     let raw_full = format!("{title} {artist} {album}");
     let mut candidates: Vec<LyricCandidate> = Vec::new();
+    // File TTML/LRC lokal (word-by-word dari web tool) menang duluan.
+    candidates.extend(find_local_lyric_candidates(&clean_title, &clean_artist));
+    if candidates.iter().any(|c| c.source == "TTML lokal") {
+        return candidates;
+    }
 
     // Parse "Artist - Title" common in YouTube/browser SMTC titles
     let (eff_title, eff_artist) = if let Some((lhs, rhs)) = clean_title.split_once(" - ") {

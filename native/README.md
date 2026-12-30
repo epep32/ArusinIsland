@@ -35,6 +35,21 @@ Versi Tauri di folder induk tetap dipertahankan sebagai cadangan.
   diganti website Arusin; kredit fork MIT tetap di `LICENSE`,
   `NOTICE.md`, dan about setting.
 
+## Lirik word-by-word (TTML)
+
+Selain LRC online (LRCLIB/NetEase, per baris), Arusin Island
+mendukung TTML word-by-word seperti hasil web tool: timing
+`<span begin/end>` per kata dibaca dan sorotan karaoke di pill
+maupun panel mengikuti kata aktif. Enhanced LRC dengan tag
+`<mm:ss.xx>` per kata juga didukung.
+
+Cara pakai file lokal: taruh file `.ttml` (atau `.lrc`) di
+`Documents\ArusinIsland\Lyrics` (atau `Music\ArusinIsland\Lyrics`,
+`Downloads\ArusinIsland`) dengan nama file mengandung judul lagu,
+misalnya `Hindia - Cincin.ttml`. File lokal dicari duluan sebelum
+online. Atau impor manual lewat tombol lirik di panel musik,
+filter file menerima `.lrc`, `.ttml`, dan `.txt`.
+
 ## Build
 
 ```text

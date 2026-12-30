@@ -394,9 +394,19 @@ pub fn compute_prayer_schedule(city_key: &str, utc: LocalTime, en: bool) -> Pray
 }
 
 #[derive(Clone, Debug)]
+pub struct LyricWord {
+    pub seconds: f64,
+    pub end: f64,
+    pub text: String,
+}
+
+#[derive(Clone, Debug)]
 pub struct LyricLine {
     pub seconds: f64,
     pub text: String,
+    /// Timing per kata (TTML word-by-word / enhanced LRC), kosong
+    /// kalau sumbernya cuma per baris.
+    pub words: Vec<LyricWord>,
 }
 
 fn strip_enhanced_lrc_tags(raw: &str) -> String {
@@ -424,6 +434,52 @@ fn strip_enhanced_lrc_tags(raw: &str) -> String {
     }
     out.push_str(rest);
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn parse_enhanced_lrc_words(raw: &str) -> Vec<LyricWord> {
+    let mut words = Vec::new();
+    let mut rest = raw;
+    let mut cur: Option<(f64, String)> = None;
+    while let Some(a) = rest.find('<') {
+        if let Some((sec, text)) = cur.take() {
+            let text = text.trim().to_string();
+            if !text.is_empty() {
+                words.push(LyricWord { seconds: sec, end: 0.0, text });
+            }
+        } else if !rest[..a].trim().is_empty() {
+            // Teks sebelum tag pertama tidak punya timing kata.
+            return Vec::new();
+        }
+        let after = &rest[a + 1..];
+        let Some(b) = after.find('>') else { break };
+        let inner = after[..b].trim();
+        let parsed = inner.split_once(':').and_then(|(m, s)| {
+            Some(m.trim().parse::<f64>().ok()? * 60.0 + s.replace(':', ".").trim().parse::<f64>().ok()?)
+        });
+        let Some(sec) = parsed else { return Vec::new() };
+        let tail = &after[b + 1..];
+        let next = tail.find('<').unwrap_or(tail.len());
+        cur = Some((sec, tail[..next].to_string()));
+        rest = &tail[next..];
+        if rest.is_empty() {
+            break;
+        }
+    }
+    if let Some((sec, text)) = cur.take() {
+        let text = text.trim().to_string();
+        if !text.is_empty() {
+            words.push(LyricWord { seconds: sec, end: 0.0, text });
+        }
+    }
+    if words.len() < 2 {
+        return Vec::new();
+    }
+    for i in 0..words.len() {
+        if i + 1 < words.len() {
+            words[i].end = words[i + 1].seconds;
+        }
+    }
+    words
 }
 
 pub fn parse_lrc(raw: &str) -> Vec<LyricLine> {
@@ -454,11 +510,13 @@ pub fn parse_lrc(raw: &str) -> Vec<LyricLine> {
             rest = &after_open[close + 1..];
         }
         let text = strip_enhanced_lrc_tags(rest);
+        let words = parse_enhanced_lrc_words(rest);
         if !stamps.is_empty() {
             for seconds in stamps {
                 out.push(LyricLine {
                     seconds,
                     text: text.clone(),
+                    words: words.clone(),
                 });
             }
         }
@@ -468,6 +526,12 @@ pub fn parse_lrc(raw: &str) -> Vec<LyricLine> {
         let shift = offset_ms / 1000.0;
         for item in &mut out {
             item.seconds = (item.seconds - shift).max(0.0);
+            for word in &mut item.words {
+                word.seconds = (word.seconds - shift).max(0.0);
+                if word.end > 0.0 {
+                    word.end = (word.end - shift).max(0.0);
+                }
+            }
         }
     }
 
@@ -486,6 +550,174 @@ pub fn parse_lrc(raw: &str) -> Vec<LyricLine> {
         cleaned.pop();
     }
     cleaned
+}
+
+
+/// Waktu TTML: "00:01:23.456", "01:23.456", "83.456s", "1.5m", "500ms".
+fn parse_ttml_time(raw: &str) -> Option<f64> {
+    let v = raw.trim();
+    if let Some(ms) = v.strip_suffix("ms") {
+        return ms.trim().parse::<f64>().ok().map(|n| n / 1000.0);
+    }
+    if let Some(sec) = v.strip_suffix('s') {
+        return sec.trim().parse::<f64>().ok();
+    }
+    if let Some(min) = v.strip_suffix('m') {
+        return min.trim().parse::<f64>().ok().map(|n| n * 60.0);
+    }
+    let mut total = 0.0f64;
+    for part in v.split(':') {
+        total = total * 60.0 + part.trim().parse::<f64>().ok()?;
+    }
+    Some(total)
+}
+
+fn ttml_attr(tag: &str, name: &str) -> Option<String> {
+    for quote in ['"', '\''] {
+        let needle = format!("{name}={quote}");
+        if let Some(start) = tag.find(&needle) {
+            let rest = &tag[start + needle.len()..];
+            if let Some(end) = rest.find(quote) {
+                return Some(rest[..end].to_string());
+            }
+        }
+    }
+    None
+}
+
+fn decode_xml_entities(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(a) = rest.find('&') {
+        out.push_str(&rest[..a]);
+        let after = &rest[a + 1..];
+        let Some(b) = after.find(';').filter(|b| *b <= 10) else {
+            out.push('&');
+            rest = after;
+            continue;
+        };
+        let ent = &after[..b];
+        let decoded = match ent {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            _ => ent
+                .strip_prefix("#x")
+                .or_else(|| ent.strip_prefix("#X"))
+                .and_then(|h| u32::from_str_radix(h, 16).ok())
+                .or_else(|| ent.strip_prefix('#').and_then(|d| d.parse::<u32>().ok()))
+                .and_then(char::from_u32),
+        };
+        match decoded {
+            Some(c) => {
+                out.push(c);
+                rest = &after[b + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// TTML (Apple Music style): tiap <p begin="..."> satu baris lirik,
+/// <span begin="..."> per kata digabung jadi teks barisnya, karena
+/// tampilan island memang per baris seperti LRC.
+pub fn parse_ttml(raw: &str) -> Vec<LyricLine> {
+    let mut out = Vec::new();
+    let mut rest = raw;
+    while let Some(p_start) = rest.find("<p").filter(|i| {
+        matches!(rest[*i + 2..].chars().next(), Some(c) if c.is_whitespace() || c == '>')
+    }) {
+        let after = &rest[p_start..];
+        let Some(tag_end) = after.find('>') else { break };
+        let open_tag = &after[..tag_end];
+        if open_tag.ends_with('/') {
+            rest = &after[tag_end + 1..];
+            continue;
+        }
+        let inner_start = tag_end + 1;
+        let Some(close) = after[inner_start..].find("</p>") else { break };
+        let inner = &after[inner_start..inner_start + close];
+        rest = &after[inner_start + close + 4..];
+
+        let seconds = ttml_attr(open_tag, "begin")
+            .and_then(|v| parse_ttml_time(&v))
+            .or_else(|| {
+                // Baris tanpa begin: pakai begin span kata pertama.
+                let span = inner.find("<span")?;
+                let span_tag = &inner[span..inner[span..].find('>')? + span];
+                ttml_attr(span_tag, "begin").and_then(|v| parse_ttml_time(&v))
+            });
+        let Some(seconds) = seconds else { continue };
+
+        // Span per kata disimpan timing-nya buat karaoke word-by-word;
+        // teks baris adalah gabungan semua kata di dalam <p>.
+        let mut text = String::new();
+        let mut words: Vec<LyricWord> = Vec::new();
+        let mut inner_rest = inner;
+        let mut open_span: Option<(f64, f64)> = None;
+        while let Some(a) = inner_rest.find('<') {
+            let chunk = &inner_rest[..a];
+            text.push_str(chunk);
+            if let Some((begin, end)) = open_span {
+                let word = decode_xml_entities(chunk).trim().to_string();
+                if !word.is_empty() {
+                    words.push(LyricWord { seconds: begin, end, text: word });
+                }
+            }
+            let Some(b) = inner_rest[a..].find('>') else { break };
+            let tag = &inner_rest[a + 1..a + b];
+            if tag.starts_with("br") {
+                text.push(' ');
+            } else if tag.starts_with("span") && !tag.ends_with('/') {
+                let begin = ttml_attr(tag, "begin").and_then(|v| parse_ttml_time(&v));
+                let end = ttml_attr(tag, "end").and_then(|v| parse_ttml_time(&v)).unwrap_or(0.0);
+                if let Some(begin) = begin {
+                    open_span = Some((begin, end));
+                }
+            } else if tag.starts_with("/span") {
+                open_span = None;
+            }
+            inner_rest = &inner_rest[a + b + 1..];
+        }
+        text.push_str(inner_rest);
+        if words.len() < 2 {
+            words.clear();
+        } else {
+            for i in 0..words.len() {
+                if words[i].end <= words[i].seconds && i + 1 < words.len() {
+                    words[i].end = words[i + 1].seconds;
+                }
+            }
+        }
+        let text = decode_xml_entities(&text)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !text.is_empty() {
+            out.push(LyricLine { seconds, text, words });
+        }
+    }
+    out.sort_by(|a, b| a.seconds.total_cmp(&b.seconds));
+    out
+}
+
+/// Deteksi format otomatis: TTML kalau isinya XML TTML, selain itu LRC.
+pub fn parse_lyrics(raw: &str) -> Vec<LyricLine> {
+    let head = raw.trim_start_matches('\u{feff}').trim_start();
+    if head.starts_with('<') && (raw.contains("<tt") || raw.contains("ttml") || raw.contains("<p ")) {
+        let lines = parse_ttml(raw);
+        if !lines.is_empty() {
+            return lines;
+        }
+    }
+    parse_lrc(raw)
 }
 
 pub fn parse_ics(raw: &str, tz_offset_hours: i32) -> Vec<TodoItem> {
@@ -691,6 +923,25 @@ mod tests {
         assert_eq!(lines[0].text, "Repeat word");
         assert!((lines[0].seconds - 10.0).abs() < 0.01);
         assert_eq!(lines[2].text, "Second");
+    }
+
+    #[test]
+    fn parses_ttml_line_and_word_timing() {
+        let ttml = r#"<?xml version="1.0"?><tt xmlns="http://www.w3.org/ns/ttml"><body><div>
+        <p begin="00:00:12.559" end="00:00:15.000"><span begin="00:00:12.559">Jika</span> <span begin="00:00:13.000">teringat</span> &amp; dikau</p>
+        <p begin="83.5s">Baris kedua</p>
+        <p><span begin="01:30.25">Tanpa</span> begin baris</p>
+        </div></body></tt>"#;
+        let lines = parse_lyrics(ttml);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0].text, "Jika teringat & dikau");
+        assert!((lines[0].seconds - 12.559).abs() < 0.01);
+        assert!((lines[1].seconds - 83.5).abs() < 0.01);
+        assert_eq!(lines[0].words.len(), 2);
+        assert_eq!(lines[0].words[1].text, "teringat");
+        assert!((lines[0].words[0].end - 13.0).abs() < 0.01);
+        assert_eq!(lines[2].text, "Tanpa begin baris");
+        assert!((lines[2].seconds - 90.25).abs() < 0.01);
     }
 
     #[test]
