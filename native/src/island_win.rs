@@ -89,7 +89,7 @@ mod imp {
     use crate::win_audio;
     use crate::win_media::{MediaClock, MediaSnapshot, request_media_poll, set_media_wakeup};
     use crate::win_system::{
-        CpuSampler, MonitorRect, battery_status, capture_fullscreen_png, clipboard_get_text,
+        CpuSampler, MonitorRect, app_icon_rgba, battery_status, capture_fullscreen_png, clipboard_get_text,
         clipboard_set_files, clipboard_set_text, enumerate_monitors, extract_otp,
         is_fullscreen_app_active, is_top_edge_covered, local_time, lock_workstation,
         memory_metrics, monitor_dpi_scale, pick_open_files, pick_save_file, ping_host,
@@ -395,6 +395,11 @@ mod imp {
         let monitors = enumerate_monitors();
         let initial_mon = resolve_target_monitor(&cfg.monitor_mode, None);
         let mut vm = IslandViewModel::new(cfg);
+        for (i, path) in vm.config.pinned_apps.iter().take(4).enumerate() {
+            if !path.trim().is_empty() {
+                vm.pinned_icons[i] = app_icon_rgba(path);
+            }
+        }
         vm.monitor_count = monitors.len().max(1);
         vm.voice_ai_ready = is_local_ai_ready(&app.directory);
         vm.audio_outputs = win_audio::list_audio_outputs();
@@ -3267,6 +3272,38 @@ mod imp {
                     };
                     let _ = shell_open(target);
                 }
+                Action::OpenPinnedApp(i) => {
+                    let path = self.vm.config.pinned_apps.get(i).cloned().unwrap_or_default();
+                    if path.trim().is_empty() {
+                        self.handle_action(Action::PickPinnedApp(i));
+                    } else if !shell_open(&path) {
+                        self.show_notice(if en {
+                            "Unable to open pinned app. Right-click the slot to change it."
+                        } else {
+                            "Gagal membuka aplikasi pinned. Klik kanan slot untuk mengganti."
+                        });
+                    }
+                }
+                Action::PickPinnedApp(i) => {
+                    self.dialog_open = true;
+                    let picked = pick_open_files(
+                        self.hwnd,
+                        if en { "Pin an app (.exe)" } else { "Pin aplikasi (.exe)" },
+                        &[("Aplikasi (*.exe)", "*.exe"), ("Semua file", "*.*")],
+                        false,
+                    );
+                    self.dialog_open = false;
+                    if let Some(path) = picked.into_iter().next() {
+                        if self.vm.config.pinned_apps.len() <= i {
+                            self.vm.config.pinned_apps.resize(i + 1, String::new());
+                        }
+                        self.vm.config.pinned_apps[i] = path.to_string_lossy().into_owned();
+                        self.vm.pinned_icons[i] = app_icon_rgba(&self.vm.config.pinned_apps[i]);
+                        self.save_config();
+                        self.renderer.invalidate_expanded();
+                        self.show_notice(if en { "App pinned." } else { "Aplikasi ter-pin." });
+                    }
+                }
                 Action::ClipCapture => {
                     if let Some(txt) = clipboard_get_text() {
                         if !txt.trim().is_empty() {
@@ -3959,7 +3996,22 @@ mod imp {
                 return 0;
             }
             WM_RBUTTONUP => {
-                host.show_context_menu();
+                let px = (lparam & 0xFFFF) as i16 as f32;
+                let py = ((lparam >> 16) & 0xFFFF) as i16 as f32;
+                let lx = px / host.dpi_scale;
+                let ly = py / host.dpi_scale;
+                let slot = host.hits.iter().rev().find_map(|h| {
+                    if lx >= h.x && lx <= h.x + h.w && ly >= h.y && ly <= h.y + h.h {
+                        if let Action::OpenPinnedApp(i) = h.action { Some(i) } else { None }
+                    } else {
+                        None
+                    }
+                });
+                if let Some(i) = slot {
+                    host.handle_action(Action::PickPinnedApp(i));
+                } else {
+                    host.show_context_menu();
+                }
                 return 0;
             }
             WM_MOUSEWHEEL => {
@@ -4552,6 +4604,17 @@ pub fn render_preview_suite(out_dir: &std::path::Path) -> std::io::Result<()> {
     vm.downloads.clear();
     vm.media = saved_media;
 
+    vm.config.pinned_apps = vec![
+        "C:\\Program Files\\Spotify\\Spotify.exe".into(),
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe".into(),
+    ];
+    for (i, col) in [(53u8, 196u8, 181u8), (245, 197, 66)].iter().enumerate() {
+        let mut icon = vec![0u8; 32 * 32 * 4];
+        for px in icon.chunks_exact_mut(4) {
+            px[0] = col.0; px[1] = col.1; px[2] = col.2; px[3] = 255;
+        }
+        vm.pinned_icons[i] = Some((32, 32, icon));
+    }
     vm.expanded = true;
     vm.content_alpha = 1.0;
     vm.active_tab = Tab::Music;

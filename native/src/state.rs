@@ -86,6 +86,9 @@ pub struct UiConfig {
     pub snoozed_update_until: u64,
     #[serde(alias = "Todos")]
     pub todos: Vec<TodoItem>,
+    /// Path aplikasi pinned di panel (maks 4 slot, kosong = belum diisi).
+    #[serde(default)]
+    pub pinned_apps: Vec<String>,
 }
 
 fn default_monitor_mode() -> String {
@@ -131,6 +134,7 @@ impl Default for UiConfig {
             lyric_global_offset: 0.0,
             snoozed_update_until: 0,
             todos: Vec::new(),
+            pinned_apps: Vec::new(),
         }
     }
 }
@@ -173,6 +177,7 @@ impl UiConfig {
             self.language = "id".into();
         }
         self.focus_minutes = self.focus_minutes.clamp(1, 180);
+        self.pinned_apps.truncate(4);
         self.lyric_global_offset = self.lyric_global_offset.clamp(-5.0, 5.0);
         self.water_minutes = self.water_minutes.clamp(0, 1440);
         self.eye_minutes = self.eye_minutes.clamp(0, 1440);

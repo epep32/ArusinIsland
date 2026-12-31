@@ -112,6 +112,8 @@ pub enum Action {
     CyclePingHost,
     PowerAction(&'static str),
     WinShortcut(&'static str),
+    OpenPinnedApp(usize),
+    PickPinnedApp(usize),
     ClipCapture,
     ClipOtp,
     ClipClear,
@@ -314,6 +316,7 @@ pub struct IslandViewModel {
 
     pub media: MediaSnapshot,
     pub album_rgba: Option<(u32, u32, Vec<u8>)>,
+    pub pinned_icons: [Option<(u32, u32, Vec<u8>)>; 4],
     pub eq_phase: f32,
     pub lyrics: Vec<LyricLine>,
     pub lyric_candidates: Vec<LyricCandidate>,
@@ -416,6 +419,7 @@ impl IslandViewModel {
             custom_focus_text: focus_str,
             media: MediaSnapshot::default(),
             album_rgba: None,
+            pinned_icons: [None, None, None, None],
             eq_phase: 0.0,
             lyrics: Vec::new(),
             lyric_candidates: Vec::new(),
@@ -3563,21 +3567,36 @@ impl IslandRenderer {
             }
         }
 
-        // Shortcut aplikasi berwarna.
+        // Slot aplikasi pinned pilihan user: klik buka aplikasi,
+        // klik kanan ganti, slot kosong klik untuk memilih exe.
         let sc_y = out_y + out_h + 10.0;
-        let shortcuts: [(&str, &str, (u8, u8, u8, u8), Action); 4] = [
-            ("F", if en { "Files" } else { "File" }, (245, 197, 66, 255), Action::WinShortcut("explorer")),
-            ("M", if en { "Month" } else { "Bulan" }, (108, 92, 231, 255), Action::WinShortcut("calendar")),
-            ("P", if en { "Poster" } else { "Poster" }, (232, 93, 117, 255), Action::SelectTab(Tab::Capture)),
-            ("C", "Code", (80, 200, 160, 255), Action::SelectTab(Tab::Controls)),
-        ];
         let sc_w = (right_w - 30.0) / 4.0;
-        for (i, (letter, label, col, action)) in shortcuts.into_iter().enumerate() {
+        for i in 0..4 {
             let sx = right_x + i as f32 * (sc_w + 10.0);
-            self.fill_rounded(pm, s, sx, sc_y, sc_w, 32.0, 10.0, col);
-            self.draw_text_tracked(pm, s, letter, sx, sc_y + 16.0, sc_w, 15.0, FontWeight::Bold, 0.0, (20, 20, 24, 255), Align::Center);
-            self.draw_text_tracked(pm, s, label, sx - 4.0, sc_y + 42.0, sc_w + 8.0, 9.5, FontWeight::Medium, 0.0, C_SECONDARY, Align::Center);
-            hits.push(HitTarget { x: sx, y: sc_y, w: sc_w, h: 46.0, action });
+            let path = vm.config.pinned_apps.get(i).map(|p| p.trim()).filter(|p| !p.is_empty());
+            match path {
+                Some(path) => {
+                    self.fill_rounded(pm, s, sx, sc_y, sc_w, 32.0, 10.0, C_SURFACE);
+                    self.stroke_rounded(pm, s, sx + 0.5, sc_y + 0.5, sc_w - 1.0, 31.0, 9.5, C_HAIRLINE, 0.9);
+                    if let Some((iw, ih, ref data)) = vm.pinned_icons[i] {
+                        self.blit_rgba(pm, s, data, iw, ih, sx + (sc_w - 24.0) / 2.0, sc_y + 4.0, 24.0, 24.0, 1.0, 6.0);
+                    } else {
+                        self.draw_icon(pm, s, "music", sx + sc_w / 2.0, sc_y + 16.0, 16.0, C_SECONDARY);
+                    }
+                    let name = std::path::Path::new(path)
+                        .file_stem()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| path.to_string());
+                    self.draw_text_tracked(pm, s, &name, sx - 4.0, sc_y + 42.0, sc_w + 8.0, 9.5, FontWeight::Medium, 0.0, C_SECONDARY, Align::Center);
+                }
+                None => {
+                    self.fill_rounded(pm, s, sx, sc_y, sc_w, 32.0, 10.0, (255, 255, 255, 14));
+                    self.stroke_rounded(pm, s, sx + 0.5, sc_y + 0.5, sc_w - 1.0, 31.0, 9.5, (255, 255, 255, 40), 0.9);
+                    self.draw_text_tracked(pm, s, "+", sx, sc_y + 16.0, sc_w, 16.0, FontWeight::Bold, 0.0, C_SECONDARY, Align::Center);
+                    self.draw_text_tracked(pm, s, if en { "Pin app" } else { "Pin aplikasi" }, sx - 4.0, sc_y + 42.0, sc_w + 8.0, 9.5, FontWeight::Medium, 0.0, C_MUTED, Align::Center);
+                }
+            }
+            hits.push(HitTarget { x: sx, y: sc_y, w: sc_w, h: 46.0, action: Action::OpenPinnedApp(i) });
         }
 
         // Shelf drop file + bar catatan bawah.

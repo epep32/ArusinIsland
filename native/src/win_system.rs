@@ -168,13 +168,14 @@ mod imp {
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{KEYEVENTF_KEYUP, keybd_event};
     use windows_sys::Win32::UI::Shell::{
-        QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
-        SHQueryUserNotificationState, ShellExecuteW,
+        QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHFILEINFOW, SHGFI_ICON,
+        SHGFI_LARGEICON, SHGetFileInfoW, SHQueryUserNotificationState, ShellExecuteW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow, GetSystemMetrics,
         GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId,
-        IsWindowVisible, IsZoomed, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, ShowWindow, WS_CAPTION,
+        DI_NORMAL, DestroyIcon, DrawIconEx, IsWindowVisible, IsZoomed, SM_CXSCREEN, SM_CYSCREEN,
+        SW_HIDE, ShowWindow, WS_CAPTION,
         WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_THICKFRAME,
     };
 
@@ -1455,6 +1456,64 @@ mod imp {
         }
     }
 
+    /// Ikon asli file exe (32x32 RGBA) untuk slot aplikasi pinned.
+    pub fn app_icon_rgba(path: &str) -> Option<(u32, u32, Vec<u8>)> {
+        const SZ: i32 = 32;
+        unsafe {
+            let path_w = wide(path);
+            let mut shfi: SHFILEINFOW = std::mem::zeroed();
+            let ok = SHGetFileInfoW(
+                path_w.as_ptr(),
+                0,
+                &mut shfi,
+                std::mem::size_of::<SHFILEINFOW>() as u32,
+                SHGFI_ICON | SHGFI_LARGEICON,
+            );
+            if ok == 0 || shfi.hIcon.is_null() {
+                return None;
+            }
+            let screen_dc = GetDC(std::ptr::null_mut());
+            let mem_dc = CreateCompatibleDC(screen_dc);
+            let mut bmi: BITMAPINFO = std::mem::zeroed();
+            bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+            bmi.bmiHeader.biWidth = SZ;
+            bmi.bmiHeader.biHeight = -SZ;
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            bmi.bmiHeader.biCompression = BI_RGB;
+            let mut bits: *mut c_void = std::ptr::null_mut();
+            let dib = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
+            if dib.is_null() || bits.is_null() {
+                DestroyIcon(shfi.hIcon);
+                DeleteDC(mem_dc);
+                ReleaseDC(std::ptr::null_mut(), screen_dc);
+                return None;
+            }
+            let old = SelectObject(mem_dc, dib);
+            let drawn = DrawIconEx(mem_dc, 0, 0, shfi.hIcon, SZ, SZ, 0, std::ptr::null_mut(), DI_NORMAL);
+            let byte_len = (SZ * SZ * 4) as usize;
+            let bgra = if drawn != 0 {
+                std::slice::from_raw_parts(bits as *const u8, byte_len).to_vec()
+            } else {
+                Vec::new()
+            };
+            SelectObject(mem_dc, old);
+            DeleteObject(dib);
+            DeleteDC(mem_dc);
+            ReleaseDC(std::ptr::null_mut(), screen_dc);
+            DestroyIcon(shfi.hIcon);
+            if bgra.is_empty() {
+                return None;
+            }
+            let any_alpha = bgra.chunks_exact(4).any(|px| px[3] != 0);
+            let mut rgba = Vec::with_capacity(byte_len);
+            for px in bgra.chunks_exact(4) {
+                rgba.extend_from_slice(&[px[2], px[1], px[0], if any_alpha { px[3] } else { 255 }]);
+            }
+            Some((SZ as u32, SZ as u32, rgba))
+        }
+    }
+
     pub fn pick_open_files(owner: HWND, title: &str, filters: &[(&str, &str)], multi: bool) -> Vec<PathBuf> {
         let mut filter_w: Vec<u16> = Vec::new();
         for (label, pat) in filters {
@@ -1766,7 +1825,7 @@ mod imp {
 #[cfg(windows)]
 #[allow(unused_imports)]
 pub use imp::{
-    battery_status, capture_fullscreen_png, clipboard_get_text, clipboard_set_files,
+    app_icon_rgba, battery_status, capture_fullscreen_png, clipboard_get_text, clipboard_set_files,
     clipboard_set_text, enumerate_monitors, is_autostart_enabled, is_fullscreen_app_active,
     is_public_firewall_allowed, is_top_edge_covered, local_time, lock_workstation, memory_metrics,
     monitor_dpi_scale, pick_open_files, pick_save_file, ping_host, query_privacy_usage,
@@ -1789,6 +1848,10 @@ pub fn battery_status() -> (Option<u8>, bool) {
 #[cfg(not(windows))]
 pub fn shell_open(_target: &str) -> bool {
     false
+}
+#[cfg(not(windows))]
+pub fn app_icon_rgba(_path: &str) -> Option<(u32, u32, Vec<u8>)> {
+    None
 }
 #[cfg(not(windows))]
 pub fn clipboard_set_files(_paths: &[std::path::PathBuf]) -> bool {
