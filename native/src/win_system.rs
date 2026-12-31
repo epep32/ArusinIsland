@@ -43,6 +43,10 @@ pub struct SystemStats {
     pub ram_pct: u8,
     pub ram_used_gb: f32,
     pub ram_total_gb: f32,
+    pub disk_free_gb: f32,
+    pub disk_total_gb: f32,
+    pub net_down_kbps: f32,
+    pub net_up_kbps: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -51,6 +55,9 @@ pub struct CpuSampler {
     prev_kernel: u64,
     prev_user: u64,
     initialized: bool,
+    prev_net_in: u64,
+    prev_net_out: u64,
+    prev_net_ms: u64,
 }
 
 #[allow(dead_code)]
@@ -272,6 +279,57 @@ mod imp {
                 let gb = 1024.0 * 1024.0 * 1024.0;
                 stats.ram_total_gb = (mem.ullTotalPhys as f64 / gb) as f32;
                 stats.ram_used_gb = ((mem.ullTotalPhys.saturating_sub(mem.ullAvailPhys)) as f64 / gb) as f32;
+            }
+            // Disk C: bebas/total.
+            {
+                #[link(name = "kernel32")]
+                unsafe extern "system" {
+                    fn GetDiskFreeSpaceExW(
+                        dir: *const u16,
+                        free_to_caller: *mut u64,
+                        total: *mut u64,
+                        total_free: *mut u64,
+                    ) -> i32;
+                    fn GetTickCount64() -> u64;
+                }
+                let root: Vec<u16> = "C:\\".encode_utf16().chain([0]).collect();
+                let (mut free, mut total) = (0u64, 0u64);
+                if GetDiskFreeSpaceExW(root.as_ptr(), &mut free, &mut total, std::ptr::null_mut()) != 0 {
+                    let gb = 1024.0 * 1024.0 * 1024.0;
+                    stats.disk_free_gb = (free as f64 / gb) as f32;
+                    stats.disk_total_gb = (total as f64 / gb) as f32;
+                }
+                // Throughput jaringan dari counter interface.
+                let (mut tin, mut tout) = (0u64, 0u64);
+                {
+                    use windows_sys::Win32::NetworkManagement::IpHelper::{
+                        FreeMibTable, GetIfTable2, MIB_IF_TABLE2,
+                    };
+                    let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+                    if GetIfTable2(&mut table) == 0 && !table.is_null() {
+                        let n = (*table).NumEntries as usize;
+                        let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), n);
+                        for r in rows {
+                            // 1 = up, lewati loopback (24).
+                            if r.OperStatus == 1 && r.Type != 24 {
+                                tin = tin.saturating_add(r.InOctets);
+                                tout = tout.saturating_add(r.OutOctets);
+                            }
+                        }
+                        FreeMibTable(table as *const std::ffi::c_void);
+                    }
+                }
+                let now = GetTickCount64();
+                if sampler.prev_net_ms > 0 && now > sampler.prev_net_ms {
+                    let dt = (now - sampler.prev_net_ms) as f64 / 1000.0;
+                    stats.net_down_kbps =
+                        (tin.saturating_sub(sampler.prev_net_in) as f64 / 1024.0 / dt) as f32;
+                    stats.net_up_kbps =
+                        (tout.saturating_sub(sampler.prev_net_out) as f64 / 1024.0 / dt) as f32;
+                }
+                sampler.prev_net_in = tin;
+                sampler.prev_net_out = tout;
+                sampler.prev_net_ms = now;
             }
         }
         stats

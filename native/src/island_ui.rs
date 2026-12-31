@@ -288,6 +288,7 @@ pub struct IslandViewModel {
     pub notice: Option<String>,
 
     pub clock_text: String,
+    pub weather_text: String,
     pub memory: MemoryMetrics,
     pub sys: SystemStats,
     pub ping_host: &'static str,
@@ -391,6 +392,7 @@ impl IslandViewModel {
             agent_activity: None,
             notice: None,
             clock_text: initial_clock,
+            weather_text: String::new(),
             memory: MemoryMetrics::default(),
             sys: SystemStats::default(),
             ping_host: "1.1.1.1",
@@ -480,18 +482,8 @@ impl IslandViewModel {
 
     pub fn expanded_size(&self) -> (f32, f32, f32) {
         match self.active_tab {
-            Tab::Music => {
-                // +34 untuk baris header (logo/tab/tanggal/baterai) di
-                // atas panel musik luna, supaya scrub + kontrol
-                // prev/play/next tidak jatuh di bawah tepi panel.
-                if !self.lyrics.is_empty() && self.config.lyrics_translate {
-                    (418.0, 302.0, 42.0)
-                } else if !self.lyrics.is_empty() {
-                    (408.0, 282.0, 42.0)
-                } else {
-                    (408.0, 266.0, 42.0)
-                }
-            }
+            // Panel besar satu klik: musik + stats + output + shelf.
+            Tab::Music => (780.0, 440.0, 28.0),
             Tab::Notifications => (492.0, 326.0, 36.0),
             Tab::Focus => (408.0, 286.0, 42.0),
             Tab::Capture => (442.0, 198.0, 42.0),
@@ -779,9 +771,9 @@ pub const MINI_IDLE_W: f32 = 58.0;
 pub const MINI_IDLE_H: f32 = 11.0;
 pub const MINI_ACTIVE_W: f32 = 78.0;
 pub const MINI_ACTIVE_H: f32 = 12.0;
-pub const IDLE_W: f32 = 114.0;
-pub const IDLE_DATE_W: f32 = 166.0;
-pub const IDLE_H: f32 = 34.0;
+pub const IDLE_W: f32 = 240.0;
+pub const IDLE_DATE_W: f32 = 300.0;
+pub const IDLE_H: f32 = 38.0;
 pub const HUD_W: f32 = 268.0;
 pub const HUD_H: f32 = 36.0;
 pub const ACTIVE_W: f32 = 286.0;
@@ -791,7 +783,7 @@ pub const LYRIC_PILL_TR_H: f32 = 46.0;
 pub const ACTIVE_H: f32 = 36.0;
 pub const TOAST_W: f32 = 388.0;
 pub const TOAST_H: f32 = 80.0;
-pub const EXPANDED_W: f32 = 536.0;
+pub const EXPANDED_W: f32 = 780.0;
 pub const EXPANDED_H: f32 = 570.0;
 pub const SHADOW_PAD_X: f32 = 28.0;
 pub const SHADOW_PAD_BOTTOM: f32 = 34.0;
@@ -1111,7 +1103,7 @@ impl IslandRenderer {
         let sigma3 = sigma * 3.0;
         let inv_sigma3_lut = 256.0 / sigma3;
         let gauss_lut = shadow_gauss_lut();
-        let max_sh_a: f32 = if morph > 0.2 { 44.0 } else if mini { 18.0 } else { 34.0 };
+        let max_sh_a: f32 = if morph > 0.2 { 52.0 } else if mini { 18.0 } else { 46.0 };
         let sh_min_a: f32 = if mini { 3.5 } else { 2.0 };
 
         let fast_y0 = (py0 + if notch { 2.0 } else { rad + 2.0 }).ceil() as i32;
@@ -1201,6 +1193,13 @@ impl IslandRenderer {
                         max_sh_a * gauss_lut[idx]
                     }) * top_fade;
                     if sh_a >= sh_min_a {
+                        // Glow warna di bawah notch (teal Arusin),
+                        // premultiplied supaya tidak lebih terang dari alpha.
+                        let glow = if py > py1 { 1.0 } else { 0.25 };
+                        let ga = extract_album_accent(&vm.album_rgba);
+                        dst_bgra[di] = (ga.2 as f32 * sh_a / 255.0 * glow) as u8;
+                        dst_bgra[di + 1] = (ga.1 as f32 * sh_a / 255.0 * glow) as u8;
+                        dst_bgra[di + 2] = (ga.0 as f32 * sh_a / 255.0 * glow) as u8;
                         dst_bgra[di + 3] = sh_a as u8;
                     }
                 }
@@ -1457,11 +1456,11 @@ impl IslandRenderer {
             x + 36.0,
             y + h * 0.5,
             w - 49.0 - bat_w,
-            12.4,
+            14.0,
             FontWeight::LyricSoft,
             -0.015,
             clk_col,
-            Align::Right,
+            if vm.config.notch_mode { Align::Center } else { Align::Right },
         );
         if let Some(pct) = vm.battery_pct {
             self.draw_battery_block(pm, s, x + w - 13.0, y + h * 0.5, pct, vm.battery_charging);
@@ -2658,7 +2657,7 @@ impl IslandRenderer {
             // Di tab musik notice jangan di bawah tengah: di situ
             // tombol prev/play/next. Taruh di bawah header saja.
             let by = if vm.active_tab == Tab::Music {
-                y + 38.0
+                y + 48.0
             } else {
                 y + h - 38.0
             };
@@ -3365,58 +3364,68 @@ impl IslandRenderer {
         h: f32,
         hits: &mut Vec<HitTarget>,
     ) {
+        // Panel besar satu klik gaya acuan video: header jam/cuaca +
+        // ikon, kartu musik kiri, stats + output + shortcut kanan,
+        // shelf drop file + bar catatan di bawah. Basis kode tetap
+        // fork kemarin, semua data dari fitur yang sudah ada.
         let en = vm.config.is_en();
         let accent = extract_album_accent(&vm.album_rgba);
-        // Header mode musik: logo AIS kiri, baris ikon tab tengah,
-        // tanggal + ring baterai kanan. Ikon setting di baris tab
-        // tidak ketimpa baterai karena baterai bloknya sendiri.
-        {
-            let hy = y + 10.0;
-            self.draw_mark(pm, s, x + 16.0, hy, 20.0);
-            let tabs_w = 7.0 * 28.0;
-            let mut tx = x + 128.0; let _ = tabs_w;
-            for tab in Tab::ALL {
-                let icon = match tab {
-                    Tab::Music => "music",
-                    Tab::Notifications => "bell",
-                    Tab::Transfer => "transfer",
-                    Tab::Focus => "focus",
-                    Tab::Capture => "capture",
-                    Tab::Controls => "controls",
-                    Tab::Settings => "settings",
-                };
-                self.draw_ghost_icon_btn(pm, s, tx, hy - 2.0, 24.0, icon, 12.0, tab == Tab::Music, Some((255, 255, 255, 112)), Action::SelectTab(tab), hits);
-                if tab == Tab::Notifications && vm.unread_notifications > 0 {
-                    self.fill_circle(pm, s, tx + 18.5, hy + 3.5, 2.8, C_BLUE);
-                }
-                tx += 28.0;
-            }
-            if let Some(pct) = vm.battery_pct {
-                self.draw_battery_block(pm, s, x + w - 16.0, hy + 10.0, pct, vm.battery_charging);
-            }
-            self.draw_text_tracked(pm, s, &vm.clock_text, x + 42.0, hy + 10.0, 82.0, 11.4, FontWeight::Medium, 0.0, C_SECONDARY, Align::Left);
-        }
-        let y = y + 34.0;
-        // Sisa tinggi di bawah header; semua posisi scrub/kontrol
-        // dihitung dari h ini, bukan tinggi panel penuh.
-        let h = h - 34.0;
-        let pad = 22.0;
-        let ix = x + pad;
-        let iw = w - pad * 2.0;
+        let accent_col = (accent.0, accent.1, accent.2, 255);
+        let pad = 18.0;
 
-        let art_sz = 52.0;
-        let art_x = ix;
-        let art_y = y + 19.0;
-        if let Some((aw, ah, ref data)) = vm.album_rgba {
-            self.blit_rgba(pm, s, data, aw, ah, art_x, art_y, art_sz, art_sz, 1.0, 14.0);
-            self.stroke_rounded(pm, s, art_x + 0.4, art_y + 0.4, art_sz - 0.8, art_sz - 0.8, 13.6, (255, 255, 255, 30), 0.7);
+        // Header: cuaca/kota, jam besar, tanggal; ikon kanan.
+        let city = crate::state::find_city(&vm.config.city)
+            .map(|c| c.label)
+            .unwrap_or("Jakarta");
+        let weather = if vm.weather_text.is_empty() {
+            city.to_string()
         } else {
-            self.fill_rounded(pm, s, art_x, art_y, art_sz, art_sz, 14.0, (255, 255, 255, 16));
-            self.draw_icon(pm, s, "music", art_x + art_sz * 0.5, art_y + art_sz * 0.5, 20.0, C_SECONDARY);
+            format!("{} · {}", vm.weather_text, city)
+        };
+        self.draw_text_tracked(pm, s, &weather, x + pad, y + 16.0, 300.0, 10.5, FontWeight::Medium, 0.0, C_SECONDARY, Align::Left);
+        self.draw_text_tracked(pm, s, &vm.clock_text, x + pad, y + 36.0, 340.0, 19.0, FontWeight::Bold, -0.02, C_PURE_WHITE, Align::Left);
+        let header_icons: [(&str, Action); 8] = [
+            ("mic", Action::ToggleVoiceType),
+            ("headphones", Action::WinShortcut("bluetooth")),
+            ("transfer", Action::SelectTab(Tab::Transfer)),
+            ("bell", Action::SelectTab(Tab::Notifications)),
+            ("quote", Action::SelectTab(Tab::Focus)),
+            ("capture", Action::SelectTab(Tab::Capture)),
+            ("settings", Action::SelectTab(Tab::Settings)),
+            ("up", Action::Collapse),
+        ];
+        let mut hx = x + w - pad - 8.0 * 30.0;
+        for (icon, action) in header_icons {
+            self.draw_ghost_icon_btn(pm, s, hx, y + 12.0, 26.0, icon, 12.5, false, Some((255, 255, 255, 150)), action, hits);
+            if icon == "bell" && vm.unread_notifications > 0 {
+                self.fill_circle(pm, s, hx + 19.5, y + 17.5, 2.8, C_BLUE);
+            }
+            hx += 30.0;
+        }
+        if let Some(pct) = vm.battery_pct {
+            self.draw_battery_block(pm, s, x + w - pad - 8.0 * 30.0 - 12.0, y + 25.0, pct, vm.battery_charging);
         }
 
-        let tx = art_x + art_sz + 13.0;
-        let tw = iw - art_sz - 50.0;
+        let top = y + 52.0;
+        let left_w = 452.0;
+        let right_x = x + pad + left_w + 12.0;
+        let right_w = w - pad * 2.0 - left_w - 12.0;
+        let card_h = 252.0;
+
+        // Kartu musik kiri.
+        let mx = x + pad;
+        self.fill_rounded(pm, s, mx, top, left_w, card_h, 20.0, C_SURFACE_SOFT);
+        self.stroke_rounded(pm, s, mx + 0.5, top + 0.5, left_w - 1.0, card_h - 1.0, 19.5, C_HAIRLINE, 0.9);
+        let art_sz = 76.0;
+        let art_x = mx + 18.0;
+        let art_y = top + 18.0;
+        if let Some((aw, ah, ref data)) = vm.album_rgba {
+            self.blit_rgba(pm, s, data, aw, ah, art_x, art_y, art_sz, art_sz, 1.0, 16.0);
+            self.stroke_rounded(pm, s, art_x + 0.4, art_y + 0.4, art_sz - 0.8, art_sz - 0.8, 15.6, (255, 255, 255, 30), 0.7);
+        } else {
+            self.fill_rounded(pm, s, art_x, art_y, art_sz, art_sz, 16.0, (255, 255, 255, 16));
+            self.draw_icon(pm, s, "music", art_x + art_sz * 0.5, art_y + art_sz * 0.5, 26.0, C_SECONDARY);
+        }
         let title = if vm.media.available && !vm.media.title.is_empty() {
             vm.media.title.as_str()
         } else if en {
@@ -3425,99 +3434,29 @@ impl IslandRenderer {
             "Tidak Ada Lagu"
         };
         let app_clean = clean_app_name(&vm.media.app);
-        let artist = if vm.media.available {
-            if !vm.media.artist.is_empty() {
-                vm.media.artist.clone()
-            } else if !app_clean.is_empty() {
-                app_clean
-            } else {
-                "Windows Media".into()
-            }
-        } else if en {
-            "Spotify · YouTube · Browser".into()
+        let artist = if vm.media.available && !vm.media.artist.is_empty() {
+            vm.media.artist.clone()
+        } else if vm.media.available && !app_clean.is_empty() {
+            app_clean
         } else {
             "Spotify · YouTube · Browser".into()
         };
-
-        let has_ver_btn = vm.lyric_candidates.len() > 1;
-        let show_tr_btn = !vm.lyrics.is_empty();
-        let right_chips_w = (if show_tr_btn { 34.0 } else { 0.0 }) + (if has_ver_btn { 40.0 } else { 0.0 });
-        let artist_w = (tw - right_chips_w).max(60.0);
-
-        self.draw_text_tracked(pm, s, title, tx, art_y + 17.0, tw, 15.0, FontWeight::LyricSoft, -0.015, C_PURE_WHITE, Align::Left);
-        self.draw_text_tracked(pm, s, &artist, tx, art_y + 36.0, artist_w, 13.0, FontWeight::Regular, -0.008, (255, 255, 255, 142), Align::Left);
-
+        let tx = art_x + art_sz + 16.0;
+        let tw = mx + left_w - 18.0 - tx;
+        self.draw_text_tracked(pm, s, if en { "PLAYING ON DESKTOP" } else { "DIPUTAR DI DESKTOP" }, tx, art_y + 12.0, tw, 9.0, FontWeight::Bold, 0.08, C_MUTED, Align::Left);
+        self.draw_text_tracked(pm, s, title, tx, art_y + 34.0, tw, 19.0, FontWeight::Bold, -0.02, C_PURE_WHITE, Align::Left);
+        self.draw_text_tracked(pm, s, &artist, tx, art_y + 56.0, tw, 13.0, FontWeight::Regular, -0.008, C_SECONDARY, Align::Left);
         if vm.media.available {
-            self.draw_waveform(pm, s, ix + iw - 23.0, art_y + 16.0, vm.eq_phase, vm.media.playing, accent);
+            self.draw_waveform(pm, s, mx + left_w - 40.0, art_y + 12.0, vm.eq_phase, vm.media.playing, accent);
         }
-        if show_tr_btn {
-            let mut chip_r = ix + iw;
-            let chip_y = art_y + 29.0;
-            let tr_w = 32.0;
-            chip_r -= tr_w;
-            let tr_lbl = if en { "EN" } else { "ID" };
-            let tr_on = vm.config.lyrics_translate;
-            let tr_hov = hit_check(self.local_hover, chip_r, chip_y, tr_w, 20.0);
-            let tr_bg = if tr_on {
-                C_BLUE
-            } else if tr_hov {
-                C_SURFACE_HOVER
-            } else {
-                C_SURFACE
-            };
-            self.fill_rounded(pm, s, chip_r, chip_y, tr_w, 20.0, 10.0, tr_bg);
-            self.draw_text_tracked(
-                pm,
-                s,
-                tr_lbl,
-                chip_r,
-                chip_y + 10.0,
-                tr_w,
-                9.8,
-                FontWeight::Bold,
-                0.0,
-                if tr_on || tr_hov { C_PURE_WHITE } else { C_SECONDARY },
-                Align::Center,
-            );
-            hits.push(HitTarget {
-                x: chip_r,
-                y: chip_y,
-                w: tr_w,
-                h: 20.0,
-                action: Action::ToggleLyricsTranslate,
-            });
-
-            if has_ver_btn {
-                let vw = 36.0;
-                chip_r -= vw + 4.0;
-                let v_lbl = format!("{}/{}", vm.lyric_candidate_idx + 1, vm.lyric_candidates.len());
-                let v_hov = hit_check(self.local_hover, chip_r, chip_y, vw, 20.0);
-                self.fill_rounded(pm, s, chip_r, chip_y, vw, 20.0, 10.0, if v_hov { C_SURFACE_HOVER } else { C_SURFACE });
-                self.draw_text_tracked(
-                    pm,
-                    s,
-                    &v_lbl,
-                    chip_r,
-                    chip_y + 10.0,
-                    vw,
-                    9.8,
-                    FontWeight::Medium,
-                    0.0,
-                    if v_hov { C_PURE_WHITE } else { C_SECONDARY },
-                    Align::Center,
-                );
-                hits.push(HitTarget {
-                    x: chip_r,
-                    y: chip_y,
-                    w: vw,
-                    h: 20.0,
-                    action: Action::CycleLyricCandidate,
-                });
+        // Lirik aktif + berikutnya (wbw tetap dari jalur kemarin).
+        let lyr_y = top + 118.0;
+        if let Some((i, active, _)) = vm.current_lyric_info() {
+            self.draw_text_tracked(pm, s, active, mx + 18.0, lyr_y, left_w - 36.0, 15.5, FontWeight::Bold, -0.015, C_PURE_WHITE, Align::Left);
+            if let Some(next) = vm.lyrics.get(i + 1) {
+                self.draw_text_tracked(pm, s, &next.text, mx + 18.0, lyr_y + 22.0, left_w - 36.0, 12.5, FontWeight::Medium, -0.01, (255, 255, 255, 96), Align::Left);
             }
-        }
-
-        if vm.lyrics.is_empty() {
-            let lyr_y = y + 96.0;
+        } else {
             let hint = if vm.lyrics_loading {
                 if en { "Finding lyrics…" } else { "Mencari lirik…" }
             } else if vm.media.available {
@@ -3527,293 +3466,151 @@ impl IslandRenderer {
             } else {
                 "Putar lagu untuk lirik live"
             };
-            self.draw_text_tracked(pm, s, hint, ix, lyr_y + 4.0, iw, 12.5, FontWeight::LyricSoft, 0.004, (255, 255, 255, 64), Align::Left);
-        } else {
-            let stage_top = y + 74.0;
-            let stage_bot = y + h - 70.0;
-            let fade_y = 10.0;
-            let center_y = (stage_top + stage_bot) * 0.5 + 1.0;
-            let row_step = 21.0;
-            let scroll = vm.lyric_scroll;
-            let settle = (1.0 - scroll.abs()).clamp(0.0, 1.0);
-
-            if let Some((wait_prog, rem_s)) = vm.lyric_wait_info() {
-                self.draw_lyric_breathing_dots(
-                    pm,
-                    s,
-                    ix + 6.0,
-                    center_y - 2.0,
-                    3.2,
-                    11.0,
-                    wait_prog,
-                    rem_s,
-                    vm.eq_phase,
-                    accent,
-                    Align::Left,
-                );
-                let next_vocal = vm
-                    .current_lyric_info()
-                    .and_then(|(i, _, _)| vm.lyrics.get(i + 1))
-                    .or_else(|| vm.lyrics.first());
-                if let Some(next_line) = next_vocal {
-                    if !is_instrumental_lyric(&next_line.text) {
-                        self.draw_lyric_line_masked(
-                            pm,
-                            s,
-                            &next_line.text,
-                            ix,
-                            center_y + row_step,
-                            iw,
-                            12.2,
-                            FontWeight::Medium,
-                            -0.010,
-                            (255, 255, 255, 90),
-                            Align::Left,
-                            stage_top,
-                            stage_bot,
-                            fade_y,
-                        );
-                    }
-                }
-            } else if let Some((i, active_text, prog)) = vm.current_lyric_info() {
-                if scroll > 0.04 && i >= 2 {
-                    let txt2 = &vm.lyrics[i - 2].text;
-                    if !is_instrumental_lyric(txt2) {
-                        let y2 = center_y - row_step * 2.0 + row_step * scroll;
-                        let a2 = (46.0 * scroll).clamp(0.0, 255.0) as u8;
-                        if a2 > 3 {
-                            self.draw_lyric_line_masked(
-                                pm,
-                                s,
-                                txt2,
-                                ix,
-                                y2,
-                                iw,
-                                12.0,
-                                FontWeight::Medium,
-                                -0.010,
-                                (255, 255, 255, a2),
-                                Align::Left,
-                                stage_top,
-                                stage_bot,
-                                fade_y,
-                            );
-                        }
-                    }
-                }
-
-                let tr_cur = if vm.config.lyrics_translate {
-                    vm.lyric_translations
-                        .get(i)
-                        .map(|s| s.trim())
-                        .filter(|s| !s.is_empty())
-                } else {
-                    None
-                };
-
-                if i >= 1 {
-                    let prev_txt = &vm.lyrics[i - 1].text;
-                    if !is_instrumental_lyric(prev_txt) {
-                        let prev_lift = if tr_cur.is_some() { 4.5 } else { 0.0 };
-                        let prev_y = center_y - row_step - prev_lift + row_step * scroll;
-                        let prev_a = (48.0 + 135.0 * scroll.max(0.0)).clamp(0.0, 255.0) as u8;
-                        self.draw_lyric_line_masked(
-                            pm,
-                            s,
-                            prev_txt,
-                            ix,
-                            prev_y,
-                            iw,
-                            12.0,
-                            FontWeight::Medium,
-                            -0.010,
-                            (255, 255, 255, prev_a),
-                            Align::Left,
-                            stage_top,
-                            stage_bot,
-                            fade_y,
-                        );
-                    }
-                }
-
-                let active_y = if tr_cur.is_some() {
-                    center_y - 5.5 + row_step * scroll
-                } else {
-                    center_y + row_step * scroll
-                };
-                let sung_a = (155.0 + 100.0 * settle).clamp(0.0, 255.0) as u8;
-                let unsung_a = (66.0 + 38.0 * settle).clamp(0.0, 255.0) as u8;
-                self.draw_lyric_sing_line(
-                    pm,
-                    s,
-                    active_text,
-                    ix,
-                    active_y,
-                    iw,
-                    if tr_cur.is_some() { 15.2 } else { 16.5 },
-                    FontWeight::Bold,
-                    -0.015,
-                    (255, 255, 255, sung_a),
-                    (255, 255, 255, unsung_a),
-                    accent,
-                    prog,
-                    1.35,
-                    Align::Left,
-                    stage_top,
-                    stage_bot,
-                    fade_y,
-                );
-                if let Some(tr_txt) = tr_cur {
-                    let tr_a = (178.0 * settle).clamp(0.0, 220.0) as u8;
-                    if tr_a > 6 {
-                        self.draw_lyric_line_masked(
-                            pm,
-                            s,
-                            tr_txt,
-                            ix,
-                            active_y + 15.5,
-                            iw,
-                            11.2,
-                            FontWeight::Regular,
-                            -0.004,
-                            (174, 212, 255, tr_a),
-                            Align::Left,
-                            stage_top,
-                            stage_bot,
-                            fade_y,
-                        );
-                    }
-                }
-
-                if i + 1 < vm.lyrics.len() {
-                    let next_txt = &vm.lyrics[i + 1].text;
-                    if !is_instrumental_lyric(next_txt) {
-                        let next_gap = if tr_cur.is_some() { row_step + 11.0 } else { row_step };
-                        let next_y = center_y + next_gap + row_step * scroll;
-                        let next_a = (50.0 + 52.0 * settle).clamp(0.0, 255.0) as u8;
-                        self.draw_lyric_line_masked(
-                            pm,
-                            s,
-                            next_txt,
-                            ix,
-                            next_y,
-                            iw,
-                            12.2,
-                            FontWeight::Medium,
-                            -0.010,
-                            (255, 255, 255, next_a),
-                            Align::Left,
-                            stage_top,
-                            stage_bot,
-                            fade_y,
-                        );
-                    }
-                }
-
-                if scroll > 0.04 && i + 2 < vm.lyrics.len() {
-                    let next2_txt = &vm.lyrics[i + 2].text;
-                    if !is_instrumental_lyric(next2_txt) {
-                        let next2_y = center_y + row_step * 2.0 + row_step * scroll;
-                        let next2_a = (50.0 * (1.0 - scroll).clamp(0.0, 1.0)).clamp(0.0, 255.0) as u8;
-                        if next2_a > 3 {
-                            self.draw_lyric_line_masked(
-                                pm,
-                                s,
-                                next2_txt,
-                                ix,
-                                next2_y,
-                                iw,
-                                12.2,
-                                FontWeight::Medium,
-                                -0.010,
-                                (255, 255, 255, next2_a),
-                                Align::Left,
-                                stage_top,
-                                stage_bot,
-                                fade_y,
-                            );
-                        }
-                    }
-                }
-            }
+            self.draw_text_tracked(pm, s, hint, mx + 18.0, lyr_y, left_w - 36.0, 12.5, FontWeight::Medium, 0.0, (255, 255, 255, 80), Align::Left);
         }
-
-        let scrub_cy = y + h - 63.0;
+        // Scrub.
+        let scrub_cy = top + 168.0;
         let elapsed = format_clock(vm.media.position);
         let remaining = if vm.media.duration > 0.0 {
-            format!("-{}", format_clock((vm.media.duration - vm.media.position).max(0.0)))
+            format_clock(vm.media.duration)
         } else {
             "0:00".into()
         };
-        self.draw_text_tracked(pm, s, &elapsed, ix, scrub_cy, 34.0, 10.5, FontWeight::Medium, 0.0, (255, 255, 255, 128), Align::Left);
-        self.draw_text_tracked(pm, s, &remaining, ix + iw - 38.0, scrub_cy, 38.0, 10.5, FontWeight::Medium, 0.0, (255, 255, 255, 128), Align::Right);
-
-        let bar_x = ix + 38.0;
-        let bar_w = iw - 80.0;
-        let bar_h = 5.5;
-        self.fill_rounded(pm, s, bar_x, scrub_cy - bar_h * 0.5, bar_w, bar_h, bar_h * 0.5, (255, 255, 255, 52));
+        self.draw_text_tracked(pm, s, &elapsed, mx + 18.0, scrub_cy, 36.0, 10.5, FontWeight::Medium, 0.0, C_SECONDARY, Align::Left);
+        self.draw_text_tracked(pm, s, &remaining, mx + left_w - 54.0, scrub_cy, 36.0, 10.5, FontWeight::Medium, 0.0, C_SECONDARY, Align::Right);
+        let bar_x = mx + 60.0;
+        let bar_w = left_w - 120.0;
+        self.fill_rounded(pm, s, bar_x, scrub_cy - 2.5, bar_w, 5.0, 2.5, (255, 255, 255, 52));
         if vm.media.duration > 0.0 {
             let ratio = (vm.media.position / vm.media.duration).clamp(0.0, 1.0) as f32;
-            let fill_w = (bar_w * ratio).max(bar_h);
-            self.fill_rounded(pm, s, bar_x, scrub_cy - bar_h * 0.5, fill_w, bar_h, bar_h * 0.5, C_PURE_WHITE);
+            self.fill_rounded(pm, s, bar_x, scrub_cy - 2.5, (bar_w * ratio).max(5.0), 5.0, 2.5, C_PURE_WHITE);
         }
-
-        let ctrl_cy = y + h - 30.0;
-        let mid_x = x + w * 0.5;
-
-        self.draw_ghost_icon_btn(pm, s, ix - 2.0, ctrl_cy - 14.0, 28.0, "quote", 13.5, false, Some((255, 255, 255, 92)), Action::ImportLrc, hits);
-        if !vm.lyrics.is_empty() {
-            let sy = ctrl_cy - 11.0;
-            let sh = 22.0;
-            let mx = ix + 30.0;
-            let m_hov = hit_check(self.local_hover, mx, sy, 20.0, sh);
-            if m_hov {
-                self.fill_rounded(pm, s, mx, sy, 20.0, sh, 11.0, C_SURFACE_HOVER);
-            }
-            self.draw_text_tracked(pm, s, "−", mx, ctrl_cy, 20.0, 13.0, FontWeight::Medium, 0.0, if m_hov { C_PURE_WHITE } else { C_MUTED }, Align::Center);
-            hits.push(HitTarget { x: mx, y: sy, w: 20.0, h: sh, action: Action::OffsetLrc(-2) });
-
-            let px = if vm.lyric_offset.abs() >= 0.05 {
-                let off_s = format!("{:+.1}s", vm.lyric_offset);
-                let ox = mx + 20.0;
-                let o_hov = hit_check(self.local_hover, ox, sy, 34.0, sh);
-                self.draw_text_tracked(pm, s, &off_s, ox, ctrl_cy, 34.0, 10.2, FontWeight::Medium, -0.01, if o_hov { C_PURE_WHITE } else { C_SECONDARY }, Align::Center);
-                hits.push(HitTarget { x: ox, y: sy, w: 34.0, h: sh, action: Action::OffsetLrc(0) });
-                ox + 34.0
+        // Kontrol: prev, play lingkaran putih, next; volume kiri/kanan.
+        let ctrl_cy = top + 206.0;
+        let mid_x = mx + left_w * 0.5;
+        self.draw_ghost_icon_btn(pm, s, mx + 14.0, ctrl_cy - 14.0, 28.0, "vol_low", 13.0, false, Some(C_SECONDARY), Action::VolDown, hits);
+        self.draw_ghost_icon_btn(pm, s, mx + left_w - 42.0, ctrl_cy - 14.0, 28.0, "vol_high", 13.0, false, Some(C_SECONDARY), Action::VolUp, hits);
+        self.draw_ghost_icon_btn(pm, s, mid_x - 78.0, ctrl_cy - 19.0, 38.0, "prev", 19.0, false, Some(C_PURE_WHITE), Action::MediaPrev, hits);
+        self.fill_circle(pm, s, mid_x, ctrl_cy, 24.0, C_PURE_WHITE);
+        self.draw_icon(pm, s, if vm.media.playing { "pause" } else { "play" }, mid_x, ctrl_cy, 22.0, (10, 10, 12, 255));
+        hits.push(HitTarget { x: mid_x - 24.0, y: ctrl_cy - 24.0, w: 48.0, h: 48.0, action: Action::MediaPlayPause });
+        self.draw_ghost_icon_btn(pm, s, mid_x + 40.0, ctrl_cy - 19.0, 38.0, "next", 19.0, false, Some(C_PURE_WHITE), Action::MediaNext, hits);
+        // Bar equalizer bawah kartu.
+        let eq_y = top + card_h - 14.0;
+        for i in 0..36 {
+            let phase = vm.eq_phase * 1.3 + i as f32 * 0.55;
+            let bh = if vm.media.playing {
+                4.0 + 13.0 * phase.sin().abs() * (0.4 + 0.6 * ((i as f32 / 36.0) * std::f32::consts::PI).sin())
             } else {
-                mx + 22.0
+                3.0
             };
-            let p_hov = hit_check(self.local_hover, px, sy, 20.0, sh);
-            if p_hov {
-                self.fill_rounded(pm, s, px, sy, 20.0, sh, 11.0, C_SURFACE_HOVER);
+            let bx = mx + 18.0 + i as f32 * ((left_w - 36.0) / 36.0);
+            self.fill_rounded(pm, s, bx, eq_y - bh, 5.0, bh, 2.0, (accent.0, accent.1, accent.2, 190));
+        }
+
+        // Stats kanan: CPU, RAM, disk, jaringan, baterai (data real).
+        let stats_h = 138.0;
+        self.fill_rounded(pm, s, right_x, top, right_w, stats_h, 20.0, C_SURFACE_SOFT);
+        self.stroke_rounded(pm, s, right_x + 0.5, top + 0.5, right_w - 1.0, stats_h - 1.0, 19.5, C_HAIRLINE, 0.9);
+        let disk_pct = if vm.sys.disk_total_gb > 0.0 {
+            ((1.0 - vm.sys.disk_free_gb / vm.sys.disk_total_gb) * 100.0).clamp(0.0, 100.0) as u8
+        } else {
+            0
+        };
+        let rows: [(&str, u8, String); 4] = [
+            ("CPU", vm.sys.cpu_pct, format!("{}%", vm.sys.cpu_pct)),
+            ("RAM", vm.sys.ram_pct, format!("{:.1} / {:.0} GB", vm.sys.ram_used_gb, vm.sys.ram_total_gb)),
+            ("C:", disk_pct, if vm.sys.disk_total_gb > 0.0 { format!("{:.0} GB free", vm.sys.disk_free_gb) } else { "—".into() }),
+            ("BAT", vm.battery_pct.unwrap_or(0), vm.battery_pct.map(|p| format!("{p}%{}", if vm.battery_charging { " ⚡" } else { "" })).unwrap_or_else(|| "—".into())),
+        ];
+        let mut ry = top + 22.0;
+        for (label, pct, val) in rows {
+            self.draw_text_tracked(pm, s, label, right_x + 16.0, ry, 38.0, 10.5, FontWeight::Bold, 0.02, C_SECONDARY, Align::Left);
+            let bx = right_x + 58.0;
+            let bw = right_w - 58.0 - 92.0;
+            self.fill_rounded(pm, s, bx, ry - 2.5, bw, 5.0, 2.5, (255, 255, 255, 40));
+            if pct > 0 {
+                self.fill_rounded(pm, s, bx, ry - 2.5, (bw * pct as f32 / 100.0).max(5.0), 5.0, 2.5, accent_col);
             }
-            self.draw_text_tracked(pm, s, "+", px, ctrl_cy, 20.0, 13.0, FontWeight::Medium, 0.0, if p_hov { C_PURE_WHITE } else { C_MUTED }, Align::Center);
-            hits.push(HitTarget { x: px, y: sy, w: 20.0, h: sh, action: Action::OffsetLrc(2) });
+            self.draw_text_tracked(pm, s, &val, right_x + right_w - 86.0, ry, 70.0, 10.5, FontWeight::Medium, 0.0, C_WHITE, Align::Right);
+            ry += 24.0;
+        }
+        let net = format!("↓ {:.0} KB/s  ↑ {:.0} KB/s", vm.sys.net_down_kbps, vm.sys.net_up_kbps);
+        self.draw_text_tracked(pm, s, &net, right_x + 16.0, ry + 2.0, right_w - 32.0, 10.5, FontWeight::Medium, 0.0, C_SECONDARY, Align::Left);
+
+        // Output audio.
+        let out_y = top + stats_h + 10.0;
+        let out_h = 62.0;
+        self.fill_rounded(pm, s, right_x, out_y, right_w, out_h, 20.0, C_SURFACE_SOFT);
+        self.stroke_rounded(pm, s, right_x + 0.5, out_y + 0.5, right_w - 1.0, out_h - 1.0, 19.5, C_HAIRLINE, 0.9);
+        self.draw_text_tracked(pm, s, "OUTPUT", right_x + 16.0, out_y + 14.0, 80.0, 9.0, FontWeight::Bold, 0.08, C_MUTED, Align::Left);
+        let cur = vm.audio_outputs.iter().find(|d| d.is_default).or_else(|| vm.audio_outputs.first());
+        match cur {
+            Some(dev) => {
+                self.draw_icon(pm, s, if dev.is_bluetooth { "headphones" } else { "vol_high" }, right_x + 26.0, out_y + 40.0, 16.0, C_PURE_WHITE);
+                self.draw_text_tracked(pm, s, &dev.name, right_x + 44.0, out_y + 40.0, right_w - 76.0, 12.5, FontWeight::Medium, -0.01, C_PURE_WHITE, Align::Left);
+                self.draw_icon(pm, s, "check", right_x + right_w - 20.0, out_y + 40.0, 12.0, accent_col);
+                // Klik kartu output: ganti ke perangkat berikutnya.
+                if vm.audio_outputs.len() > 1 {
+                    let idx = vm.audio_outputs.iter().position(|d| d.is_default).unwrap_or(0);
+                    let next = &vm.audio_outputs[(idx + 1) % vm.audio_outputs.len()];
+                    hits.push(HitTarget { x: right_x, y: out_y, w: right_w, h: out_h, action: Action::SelectAudioOutput(next.id.clone()) });
+                }
+            }
+            None => {
+                self.draw_text_tracked(pm, s, if en { "No output device" } else { "Tidak ada perangkat output" }, right_x + 16.0, out_y + 40.0, right_w - 32.0, 12.0, FontWeight::Medium, 0.0, C_SECONDARY, Align::Left);
+                hits.push(HitTarget { x: right_x, y: out_y, w: right_w, h: out_h, action: Action::RefreshAudioOutputs });
+            }
         }
 
-        self.draw_ghost_icon_btn(pm, s, mid_x - 76.0, ctrl_cy - 19.0, 38.0, "prev", 19.0, false, Some((255, 255, 255, 240)), Action::MediaPrev, hits);
-        self.draw_ghost_icon_btn(
-            pm,
-            s,
-            mid_x - 22.0,
-            ctrl_cy - 22.0,
-            44.0,
-            if vm.media.playing { "pause" } else { "play" },
-            25.0,
-            false,
-            Some(C_PURE_WHITE),
-            Action::MediaPlayPause,
-            hits,
-        );
-        self.draw_ghost_icon_btn(pm, s, mid_x + 38.0, ctrl_cy - 19.0, 38.0, "next", 19.0, false, Some((255, 255, 255, 240)), Action::MediaNext, hits);
-
-        self.draw_ghost_icon_btn(pm, s, ix + iw - 82.0, ctrl_cy - 14.0, 26.0, "bell", 12.5, false, Some((255, 255, 255, 84)), Action::SelectTab(Tab::Notifications), hits);
-        if vm.unread_notifications > 0 {
-            self.fill_circle(pm, s, ix + iw - 62.5, ctrl_cy - 8.5, 2.9, C_BLUE);
+        // Shortcut aplikasi berwarna.
+        let sc_y = out_y + out_h + 10.0;
+        let shortcuts: [(&str, &str, (u8, u8, u8, u8), Action); 4] = [
+            ("F", if en { "Files" } else { "File" }, (245, 197, 66, 255), Action::WinShortcut("explorer")),
+            ("M", if en { "Month" } else { "Bulan" }, (108, 92, 231, 255), Action::WinShortcut("calendar")),
+            ("P", if en { "Poster" } else { "Poster" }, (232, 93, 117, 255), Action::SelectTab(Tab::Capture)),
+            ("C", "Code", (80, 200, 160, 255), Action::SelectTab(Tab::Controls)),
+        ];
+        let sc_w = (right_w - 30.0) / 4.0;
+        for (i, (letter, label, col, action)) in shortcuts.into_iter().enumerate() {
+            let sx = right_x + i as f32 * (sc_w + 10.0);
+            self.fill_rounded(pm, s, sx, sc_y, sc_w, 32.0, 10.0, col);
+            self.draw_text_tracked(pm, s, letter, sx, sc_y + 16.0, sc_w, 15.0, FontWeight::Bold, 0.0, (20, 20, 24, 255), Align::Center);
+            self.draw_text_tracked(pm, s, label, sx - 4.0, sc_y + 42.0, sc_w + 8.0, 9.5, FontWeight::Medium, 0.0, C_SECONDARY, Align::Center);
+            hits.push(HitTarget { x: sx, y: sc_y, w: sc_w, h: 46.0, action });
         }
-        self.draw_ghost_icon_btn(pm, s, ix + iw - 54.0, ctrl_cy - 14.0, 26.0, "transfer", 12.5, false, Some((255, 255, 255, 84)), Action::SelectTab(Tab::Transfer), hits);
-        self.draw_ghost_icon_btn(pm, s, ix + iw - 26.0, ctrl_cy - 14.0, 26.0, "more", 13.5, false, Some((255, 255, 255, 92)), Action::SelectTab(Tab::Settings), hits);
+
+        // Shelf drop file + bar catatan bawah.
+        let shelf_y = top + card_h + 12.0;
+        let shelf_h = y + h - shelf_y - 14.0;
+        self.fill_rounded(pm, s, mx, shelf_y, w - pad * 2.0, shelf_h, 20.0, C_SURFACE_SOFT);
+        self.stroke_rounded(pm, s, mx + 0.5, shelf_y + 0.5, w - pad * 2.0 - 1.0, shelf_h - 1.0, 19.5, (accent.0, accent.1, accent.2, 90), 1.0);
+        self.draw_text_tracked(pm, s, if en { "Drop a file here — keep it in the shelf" } else { "Drop file di sini — simpan di shelf" }, mx + 18.0, shelf_y + 18.0, 420.0, 12.5, FontWeight::Medium, -0.01, C_WHITE, Align::Left);
+        self.draw_pill_btn(pm, s, vm, mx + w - pad * 2.0 - 118.0, shelf_y + 8.0, 100.0, 26.0, if en { "Pick file" } else { "Pilih file" }, false, false, Action::PickFiles, hits);
+        if vm.files.is_empty() {
+            self.draw_text_tracked(pm, s, if en { "Shelf is empty" } else { "Shelf masih kosong" }, mx + 18.0, shelf_y + 44.0, 300.0, 11.5, FontWeight::Regular, 0.0, C_MUTED, Align::Left);
+        } else {
+            let mut fx = mx + 18.0;
+            for f in vm.files.iter().take(4) {
+                let chip_w = 168.0;
+                if fx + chip_w > mx + w - pad * 2.0 - 18.0 {
+                    break;
+                }
+                self.fill_rounded(pm, s, fx, shelf_y + 32.0, chip_w, 30.0, 10.0, C_SURFACE);
+                self.draw_icon(pm, s, "transfer", fx + 16.0, shelf_y + 47.0, 12.0, accent_col);
+                self.draw_text_tracked(pm, s, &f.name, fx + 30.0, shelf_y + 47.0, chip_w - 38.0, 11.0, FontWeight::Medium, -0.01, C_WHITE, Align::Left);
+                hits.push(HitTarget { x: fx, y: shelf_y + 32.0, w: chip_w, h: 30.0, action: Action::SelectTab(Tab::Transfer) });
+                fx += chip_w + 10.0;
+            }
+        }
+        // Bar putih bawah: catatan/perintah, klik ke tab transfer.
+        let bar_y = shelf_y + shelf_h - 38.0;
+        self.fill_rounded(pm, s, mx + 14.0, bar_y, w - pad * 2.0 - 28.0, 28.0, 9.0, (245, 245, 247, 255));
+        self.draw_icon(pm, s, "mic", mx + 30.0, bar_y + 14.0, 12.0, (60, 60, 66, 255));
+        self.draw_text_tracked(pm, s, if en { "Write a note or command…" } else { "Tulis catatan atau perintah…" }, mx + 46.0, bar_y + 14.0, 400.0, 12.0, FontWeight::Regular, 0.0, (90, 90, 96, 255), Align::Left);
+        hits.push(HitTarget { x: mx + 14.0, y: bar_y, w: w - pad * 2.0 - 28.0, h: 28.0, action: Action::SelectTab(Tab::Transfer) });
     }
+
 
     #[allow(clippy::too_many_arguments)]
     fn draw_capture_tab(

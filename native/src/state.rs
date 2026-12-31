@@ -26,6 +26,8 @@ pub struct UiConfig {
     pub language: String,
     #[serde(alias = "NotchMode")]
     pub notch_mode: bool,
+    #[serde(default)]
+    pub notch_ui_v2: bool,
     #[serde(alias = "FullscreenAutoHide")]
     pub fullscreen_auto_hide: bool,
     #[serde(alias = "Silent")]
@@ -98,7 +100,8 @@ impl Default for UiConfig {
     fn default() -> Self {
         Self {
             language: "id".into(),
-            notch_mode: false,
+            notch_mode: true,
+            notch_ui_v2: true,
             fullscreen_auto_hide: true,
             silent: false,
             auto_break: true,
@@ -141,6 +144,13 @@ impl UiConfig {
             return Self::default();
         };
         let mut cfg: UiConfig = serde_json::from_str(&raw).unwrap_or_default();
+        // Migrasi UI notch: sekali saja paksa nempel atas, setelah
+        // itu pilihan pill/notch user di setting tetap dihormati.
+        if !cfg.notch_ui_v2 {
+            cfg.notch_mode = true;
+            cfg.notch_ui_v2 = true;
+            let _ = cfg.save(dir);
+        }
         let prev_repo = cfg.update_repo.clone();
         cfg.normalize();
         if cfg.update_repo != prev_repo {

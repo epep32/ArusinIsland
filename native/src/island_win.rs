@@ -208,6 +208,7 @@ mod imp {
         VoiceInstallProgress(u8, String),
         VoiceInstallDone(Result<(), String>),
         VoiceTranscribed(Result<String, String>),
+        Weather(String),
     }
 
     struct Host {
@@ -856,8 +857,20 @@ mod imp {
                 self.keep_full_canvas = true;
                 self.trim_scheduled = false;
                 unsafe { KillTimer(self.hwnd, TIMER_TRIM) };
-                if self.vm.active_tab == Tab::Controls {
+                if matches!(self.vm.active_tab, Tab::Controls | Tab::Music) {
                     self.vm.sys = sample_system_stats(&mut self.cpu_sampler);
+                    self.vm.audio_outputs = win_audio::list_audio_outputs();
+                }
+                if self.vm.active_tab == Tab::Music && self.vm.weather_text.is_empty() {
+                    if let Some(city) = crate::state::find_city(&self.vm.config.city) {
+                        let (lat, lon) = (city.lat, city.lon);
+                        let tx = self.bg_tx.clone();
+                        std::thread::spawn(move || {
+                            if let Ok((temp, _)) = crate::updater::fetch_open_meteo(lat, lon) {
+                                let _ = tx.send(BgEvent::Weather(format!("{temp:.0}°")));
+                            }
+                        });
+                    }
                 }
                 self.spawn_media_poll();
                 self.renderer.invalidate_expanded();
@@ -1928,6 +1941,10 @@ mod imp {
                             }
                         }
                         self.paint();
+                    }
+                    BgEvent::Weather(text) => {
+                        self.vm.weather_text = text;
+                        self.renderer.invalidate_expanded();
                     }
                     BgEvent::VoiceTranscribed(res) => {
                         let en = self.vm.config.is_en();
@@ -3981,7 +3998,7 @@ mod imp {
                 }
                 unsafe { DragFinish(hdrop) };
                 if !paths.is_empty() {
-                    host.open_tab(Tab::Transfer, false);
+                    host.open_tab(Tab::Music, false);
                     let share = host.vm.pairing_key.is_some();
                     let mut ok = 0usize;
                     for p in paths {
@@ -4579,6 +4596,10 @@ pub fn render_preview_suite(out_dir: &std::path::Path) -> std::io::Result<()> {
         ram_pct: 52,
         ram_used_gb: 8.4,
         ram_total_gb: 16.0,
+        disk_free_gb: 388.0,
+        disk_total_gb: 512.0,
+        net_down_kbps: 1536.0,
+        net_up_kbps: 96.0,
     };
     vm.ping_status = PingStatus::Ok(14);
     let (ew, eh, er) = vm.expanded_size();
