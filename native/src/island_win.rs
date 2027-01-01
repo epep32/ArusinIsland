@@ -2430,8 +2430,14 @@ mod imp {
                     && (!self.vm.expanded || self.vm.active_tab == Tab::Music);
                 let paint_interval = if lyric_sliding {
                     Duration::from_millis(11)
+                } else if showing_live_lyrics && self.vm.expanded {
+                    Duration::from_millis(33)
                 } else if showing_live_lyrics {
                     Duration::from_millis(22)
+                } else if self.vm.expanded {
+                    // Panel besar: rebuild cache 780x570 cuma buat
+                    // eq/progres, 12fps cukup, ga usah 25fps.
+                    Duration::from_millis(80)
                 } else {
                     Duration::from_millis(40)
                 };
@@ -2484,14 +2490,17 @@ mod imp {
             } else {
                 (th * 0.5).min(22.0)
             };
-            (tw - self.vm.cur_w).abs() < 0.08
-                && (th - self.vm.cur_h).abs() < 0.08
-                && (tr - self.vm.cur_r).abs() < 0.08
-                && (ty - self.vm.cur_y).abs() < 0.05
-                && self.vel_w.abs() < 0.25
-                && self.vel_h.abs() < 0.25
-                && self.vel_r.abs() < 0.25
-                && self.vel_y.abs() < 0.15
+            // Ambang settle agak longgar: sisa gerak di bawah
+            // setengah piksel ga kelihatan, tapi ekor spring-nya
+            // dulu makan banyak frame render panel besar.
+            (tw - self.vm.cur_w).abs() < 0.4
+                && (th - self.vm.cur_h).abs() < 0.4
+                && (tr - self.vm.cur_r).abs() < 0.3
+                && (ty - self.vm.cur_y).abs() < 0.2
+                && self.vel_w.abs() < 3.0
+                && self.vel_h.abs() < 3.0
+                && self.vel_r.abs() < 3.0
+                && self.vel_y.abs() < 2.0
                 && self.vm.tab_anim >= 0.999
         }
 

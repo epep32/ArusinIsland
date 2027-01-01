@@ -1064,9 +1064,9 @@ impl IslandRenderer {
         let mini = vm.is_mini_compact();
         let notch = vm.config.notch_mode || cy < 1.5;
 
-        let sh_pad_x = if mini { (8.0 * s).ceil() as i32 } else { (26.0 * s).ceil() as i32 };
+        let sh_pad_x = if mini { (8.0 * s).ceil() as i32 } else { (21.0 * s).ceil() as i32 };
         let sh_pad_top = if notch { 0 } else { (10.0 * s).ceil() as i32 };
-        let sh_pad_bot = if mini { (5.0 * s).ceil() as i32 } else { (30.0 * s).ceil() as i32 };
+        let sh_pad_bot = if mini { (5.0 * s).ceil() as i32 } else { (24.0 * s).ceil() as i32 };
         let cur_x0 = ((px0.floor() as i32) - sh_pad_x).clamp(0, fb_w as i32);
         let cur_y0 = ((py0.floor() as i32) - sh_pad_top).clamp(0, fb_h as i32);
         let cur_x1 = ((px1.ceil() as i32) + sh_pad_x).clamp(0, fb_w as i32);
@@ -1103,7 +1103,11 @@ impl IslandRenderer {
         let body_a: u8 = 255;
         let rim_strength: f32 = if vm.hovered_capsule || vm.expanded { 18.0 } else { 13.0 };
         let sh_oy = if mini { 1.0 * s } else if notch { 2.5 * s } else { 6.5 * s };
-        let sigma = if mini { 1.9 * s } else { 8.5 * s };
+        let sigma = if mini { 1.9 * s } else { 6.5 * s };
+        // Accent glow dihitung sekali per frame. Dulu ini dipanggil
+        // per piksel shadow (sampling cover 64 titik tiap piksel),
+        // itu biang animasi berat pas lagu jalan.
+        let glow_rgb = extract_album_accent(&vm.album_rgba);
         let sigma3 = sigma * 3.0;
         let inv_sigma3_lut = 256.0 / sigma3;
         let gauss_lut = shadow_gauss_lut();
@@ -1200,10 +1204,9 @@ impl IslandRenderer {
                         // Glow warna di bawah notch (teal Arusin),
                         // premultiplied supaya tidak lebih terang dari alpha.
                         let glow = if py > py1 { 1.0 } else { 0.25 };
-                        let ga = extract_album_accent(&vm.album_rgba);
-                        dst_bgra[di] = (ga.2 as f32 * sh_a / 255.0 * glow) as u8;
-                        dst_bgra[di + 1] = (ga.1 as f32 * sh_a / 255.0 * glow) as u8;
-                        dst_bgra[di + 2] = (ga.0 as f32 * sh_a / 255.0 * glow) as u8;
+                        dst_bgra[di] = (glow_rgb.2 as f32 * sh_a / 255.0 * glow) as u8;
+                        dst_bgra[di + 1] = (glow_rgb.1 as f32 * sh_a / 255.0 * glow) as u8;
+                        dst_bgra[di + 2] = (glow_rgb.0 as f32 * sh_a / 255.0 * glow) as u8;
                         dst_bgra[di + 3] = sh_a as u8;
                     }
                 }
@@ -1311,7 +1314,17 @@ impl IslandRenderer {
         let (ew, eh, _) = vm.expanded_size();
         let pw = ((ew * s).round() as u32).max(16);
         let ph = ((eh * s).round() as u32).max(16);
-        let mut pm = Pixmap::new(pw, ph).expect("expanded pixmap");
+        // Pakai ulang buffer lama (sudah di-nol-kan) biar rebuild
+        // panel ga alokasi ~1,8 MB tiap kali.
+        let mut pm = match self.expanded_cache.take() {
+            Some(mut prev) if prev.w == pw && prev.h == ph => {
+                prev.bgra.fill(0);
+                IntSize::from_wh(pw, ph)
+                    .and_then(|sz| Pixmap::from_vec(prev.bgra, sz))
+                    .unwrap_or_else(|| Pixmap::new(pw, ph).expect("expanded pixmap"))
+            }
+            _ => Pixmap::new(pw, ph).expect("expanded pixmap"),
+        };
         self.local_hover = vm.hover_pos.map(|(mx, my)| (mx - cx, my - cy));
         let mut hits = std::mem::take(&mut self.expanded_hits);
         hits.clear();
@@ -1331,7 +1344,15 @@ impl IslandRenderer {
         let (ow, oh, _) = vm.overlay_size();
         let pw = ((ow * s).round() as u32).max(16);
         let ph = ((oh * s).round() as u32).max(16);
-        let mut pm = Pixmap::new(pw, ph).expect("overlay pixmap");
+        let mut pm = match self.toast_cache.take() {
+            Some(mut prev) if prev.w == pw && prev.h == ph => {
+                prev.bgra.fill(0);
+                IntSize::from_wh(pw, ph)
+                    .and_then(|sz| Pixmap::from_vec(prev.bgra, sz))
+                    .unwrap_or_else(|| Pixmap::new(pw, ph).expect("overlay pixmap"))
+            }
+            _ => Pixmap::new(pw, ph).expect("overlay pixmap"),
+        };
         self.local_hover = vm.hover_pos.map(|(mx, my)| (mx - cx, my - cy));
         let mut hits = std::mem::take(&mut self.toast_hits);
         hits.clear();
@@ -6066,6 +6087,23 @@ fn composite_layer_clipped(
     let inner_y0 = (py0 + 2.0).ceil() as i32;
     let inner_y1 = (py1 - 2.0).floor() as i32;
 
+    // Tabel mapping x bilinear dihitung sekali per composite,
+    // dipakai ulang semua baris (dulu float per piksel).
+    let x_map: Vec<(i32, u32)> = if is_1to1 {
+        Vec::new()
+    } else {
+        let mut sx_f = ((min_x as f32 + 0.5) - lx0) * inv_scale - 0.5;
+        (min_x..max_x)
+            .map(|_| {
+                let cur = sx_f;
+                sx_f += inv_scale;
+                let sx0 = cur.floor() as i32;
+                let fx = (cur - sx0 as f32).clamp(0.0, 1.0);
+                (sx0, (fx * 256.0) as u32)
+            })
+            .collect()
+    };
+
     for y in min_y..max_y {
         let py = y as f32 + 0.5;
         let sy_f = (py - ly0) * inv_scale - 0.5;
@@ -6110,11 +6148,8 @@ fn composite_layer_clipped(
             let r0 = sy0.clamp(0, lh_i - 1) as usize * layer.w as usize * 4;
             let r1 = (sy0 + 1).clamp(0, lh_i - 1) as usize * layer.w as usize * 4;
 
-            let mut sx_f = ((min_x as f32 + 0.5) - lx0) * inv_scale - 0.5;
-            for x in min_x..max_x {
-                let cur_sx_f = sx_f;
-                sx_f += inv_scale;
-                let sx0 = cur_sx_f.floor() as i32;
+            for (xi, x) in (min_x..max_x).enumerate() {
+                let (sx0, wx1) = x_map[xi];
                 if sx0 < -1 || sx0 >= lw_i {
                     continue;
                 }
@@ -6128,8 +6163,6 @@ fn composite_layer_clipped(
                     ((-0.3 - d).clamp(0.0, 1.0) * 256.0) as u32
                 };
 
-                let fx = (cur_sx_f - sx0 as f32).clamp(0.0, 1.0);
-                let wx1 = (fx * 256.0) as u32;
                 let wx0 = 256 - wx1;
                 let c0 = sx0.clamp(0, lw_i - 1) as usize * 4;
                 let c1 = (sx0 + 1).clamp(0, lw_i - 1) as usize * 4;
